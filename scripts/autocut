@@ -1,0 +1,146 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11,<3.14"
+# dependencies = [
+#   "mlx-whisper==0.4.3",
+#   "numpy>=2",
+#   "python-dotenv>=1",
+#   "torch>=2.6",
+#   "transformers>=4.50",
+# ]
+# ///
+"""Rough-cut a two-microphone podcast recording into an FCPXML for Logic Pro.
+
+    scripts/autocut 203                 # -> $AUTOCUT_DIR/203-autocut.fcpxml and .csv
+    scripts/autocut 203 --pauses-only   # no transcription, no Claude
+    scripts/autocut 203 --evaluate      # also compare with the published mp3
+
+Environment (or .env):
+    MP3_DIR      directory with <episode>.logicx and <episode>.mp3 (read only)
+    AUTOCUT_DIR  directory for results and caches
+
+Audio is transcribed locally. Only transcript text is sent to Claude, through
+the `claude` command.
+"""
+
+import argparse
+import csv
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "lib"))
+sys.dont_write_bytecode = True
+
+from dotenv import load_dotenv  # noqa: E402
+
+from autocut import audio, evaluate, fcpxml, judge, kana, plan, transcript, truth, units  # noqa: E402
+
+SPEAKERS = ("katsuma", "kotsuru")
+
+
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def find_tracks(project, take):
+    """The raw pair is '<speaker> #NN.aif'; '<speaker>#NN.aif' (no space) is a leftover."""
+    folder = project / "Media" / "Audio Files"
+    takes = [{int(m[1]): p for p in folder.glob(f"{s} #*.aif")
+              if (m := re.fullmatch(rf"{s} #(\d+)\.aif", p.name))} for s in SPEAKERS]
+    common = sorted(set(takes[0]) & set(takes[1]))
+    if take is None and len(common) != 1:
+        sys.exit(f"Found takes {common or 'none'} in {folder}; choose one with --take N")
+    take = common[0] if take is None else take
+    if take not in common:
+        sys.exit(f"No take {take} in {folder}; found {common or 'none'}")
+    return [takes[0][take], takes[1][take]], take
+
+
+def fresh(folder, stem):
+    """A stem whose outputs do not exist yet, so that nothing is overwritten."""
+    n, name = 1, stem
+    while any((folder / f"{name}{ext}").exists() for ext in (".fcpxml", ".csv", ".eval.json")):
+        n += 1
+        name = f"{stem}-{n}"
+    return name
+
+
+def write_csv(path, cuts):
+    clock = lambda s: f"{int(s // 60)}:{s % 60:05.2f}"
+    with open(path, "x", newline="", encoding="utf-8-sig") as f:
+        out = csv.writer(f)
+        out.writerow(["edited_at", "raw_start", "raw_end", "seconds", "kind", "reason", "text"])
+        gone = 0.0
+        for c in cuts:
+            out.writerow([clock(c["start"] - gone), clock(c["start"]), clock(c["end"]),
+                          f"{c['end'] - c['start']:.2f}", c["kind"], c["reason"], c["text"]])
+            gone += c["end"] - c["start"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("episode")
+    parser.add_argument("--take", type=int, help="NN of '<speaker> #NN.aif' when there are several")
+    parser.add_argument("--pauses-only", action="store_true", help="only shorten pauses")
+    parser.add_argument("--model", default="opus", help="Claude model (default: %(default)s)")
+    parser.add_argument("--evaluate", action="store_true", help="compare with the published mp3")
+    args = parser.parse_args()
+
+    load_dotenv(ROOT.parent / ".env")
+    missing = [k for k in ("MP3_DIR", "AUTOCUT_DIR") if not os.environ.get(k)]
+    if missing:
+        sys.exit(f"Set {' and '.join(missing)} (environment or .env)")
+    source, out = (Path(os.environ[k]).expanduser().resolve() for k in ("MP3_DIR", "AUTOCUT_DIR"))
+
+    paths, take = find_tracks(source / f"{args.episode}.logicx", args.take)
+    info = [audio.duration_samples(p) for p in paths]
+    if info[0] != info[1] or info[0][1] != fcpxml.RATE:
+        sys.exit(f"Tracks must have the same length at {fcpxml.RATE} Hz, got {info}")
+    samples, rate = info[0]
+    cache = out / "cache" / (args.episode if take == 1 else f"{args.episode}-take{take}")
+    cache.mkdir(parents=True, exist_ok=True)
+
+    log("Measuring levels")
+    levels = [units.relative(audio.envelope(audio.load(p, rate), rate)) for p in paths]
+    if args.pauses_only:
+        speech, decisions = units.split(levels, [[], []], []), []
+    else:
+        log("Transcribing (slow the first time, cached afterwards)")
+        words = transcript.transcribe(paths, cache / "words.json")
+        spoken = kana.transcribe(paths, cache / "kana.json")
+        speech = units.split(levels, spoken, words)
+        log(f"Asking Claude about {len(speech)} speech units")
+        try:
+            decisions = judge.judge(speech, cache / "claude", args.model)
+        except (OSError, RuntimeError) as error:
+            log(f"WARNING: {error}\nWARNING: Claude is unavailable, only pauses are shortened")
+            decisions = []
+
+    cuts = plan.plan(speech, decisions)
+    name = fresh(out, f"{args.episode}-autocut")
+    tracks = list(zip(SPEAKERS, paths))
+    with open(out / f"{name}.fcpxml", "x", encoding="utf-8") as f:
+        f.write(fcpxml.render(name, tracks, samples, cuts))
+    write_csv(out / f"{name}.csv", cuts)
+    print(out / f"{name}.fcpxml")
+    print(f"{len(cuts)} cuts, {sum(c['end'] - c['start'] for c in cuts):.0f}s removed "
+          f"of {samples / rate:.0f}s")
+
+    if args.evaluate:
+        log("Aligning the published episode")
+        real = truth.recover(source / f"{args.episode}.mp3", paths, cache / "truth.json")
+        baseline = plan.plan(units.split(levels, [[], []], []), [])
+        result = {"autocut": evaluate.compare(cuts, real, samples / rate),
+                  "pauses_only": evaluate.compare(baseline, real, samples / rate)}
+        report = json.dumps(result, indent=2)
+        with open(out / f"{name}.eval.json", "x") as f:
+            f.write(report + "\n")
+        print(report)
+
+
+if __name__ == "__main__":
+    main()
