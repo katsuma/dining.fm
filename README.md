@@ -34,10 +34,6 @@ npm run build
 
 This template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting experience. You can use whatever CSS framework you prefer.
 
----
-
-Built with ❤️ using React Router.
-
 ## Rough-cutting a recording
 
 `scripts/autocut <episode>` turns the two raw microphone tracks of a Logic Pro project into an FCPXML whose regions already have long pauses, fillers and false starts cut out. Import it in Logic Pro and finish by hand; regions reference the untouched raw files, so any edge can be dragged back out.
@@ -54,3 +50,7 @@ scripts/autocut 203 --evaluate     # also compare with the published mp3
 Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), ffmpeg and the `claude` CLI. Audio is transcribed locally; only transcript text is sent to Claude. Results contain conversation text, so keep `AUTOCUT_DIR` outside this repository.
 
 Tests: `uv run --python 3.12 --with pytest --with numpy pytest tests/autocut`
+
+---
+
+Built with ❤️ using React Router.
