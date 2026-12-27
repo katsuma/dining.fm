@@ -16,6 +16,7 @@ BAND = (200, 1200)
 HOP_SAMPLES = 110    # about 20 ms
 HOP = HOP_SAMPLES / RATE
 WIN = 0.10
+WIDTH, STEP = 3.0, 5.0  # seconds; windows of the coarse scan
 SWITCH = 2.5         # Viterbi cost of changing offset, in units of perfect-match hops
 UNKNOWN = 0.35       # match level below which "no idea" wins
 
@@ -95,7 +96,7 @@ def recover(mix_path, track_paths, cache_file=None):
 
     # Coarse offsets, then a dense search around them.
     slack = max(0, len(a) - len(mix)) + 60 * RATE
-    st, off, sc = scan(3.0, 5.0, lambda s: (s - 60 * RATE, s + slack))
+    st, off, sc = scan(WIDTH, STEP, lambda s: (s - 60 * RATE, s + slack))
     good = sc > 0.55
     if not good.any():
         raise RuntimeError("the published episode does not match the raw tracks anywhere")
@@ -126,8 +127,9 @@ def recover(mix_path, track_paths, cache_file=None):
     score = np.full((len(states) + 1, hops), -1.0)
     score[-1] = UNKNOWN
     for i, q in enumerate(states):
-        t0 = max(0, int((q["t0"] - 2) / HOP))
-        t1 = min(hops, int((q["t1"] + 3) / HOP))
+        # Around a long jump only the coarse scan finds the offset, up to a step and a width away.
+        t0 = max(0, int((q["t0"] - STEP) / HOP))
+        t1 = min(hops, int((q["t1"] + STEP + WIDTH) / HOP))
         score[i, t0:t1] = _fit(mix, a, b, int(q["off"]), t0, t1)
 
     cost = np.zeros(len(score))

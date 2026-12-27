@@ -88,17 +88,18 @@ def test_one_failure_does_not_cost_the_other_fields(monkeypatch, tmp_path):
 
 
 class Claude:
-    """Stands in for `claude -p`; `summaries` are its successive answers to the summary question."""
+    """Stands in for `claude -p`; `summaries` and `fixes` are its successive answers to those questions."""
 
-    def __init__(self, monkeypatch, *summaries):
-        self.summaries, self.asked = list(summaries), []
+    def __init__(self, monkeypatch, *summaries, fixes=()):
+        self.summaries, self.fixes, self.asked = list(summaries), list(fixes), []
         monkeypatch.setattr(subprocess, "run", self.run)
 
     def run(self, command, **_):
         wanted = json.loads(command[command.index("--json-schema") + 1])["required"]
         self.asked.append(wanted[0])
         answer = {"summary": self.summaries.pop(0)} if wanted == ["summary"] else \
-            {"replacements": [], "topics": ["T"], "main": ["M"], "sub": []}
+            {"replacements": self.fixes.pop(0) if wanted == ["replacements"] and self.fixes else [],
+             "topics": ["T"], "main": ["M"], "sub": []}
         return subprocess.CompletedProcess(command, 0, json.dumps({"structured_output": {k: answer[k] for k in wanted}}), "")
 
 
@@ -139,3 +140,25 @@ def test_ask_without_a_check_returns_and_caches_any_answer(monkeypatch, tmp_path
     claude = Claude(monkeypatch, "短い")
     ask = lambda: judge.ask("p", {"required": ["summary"]}, "m", tmp_path)
     assert ask() == ask() == {"summary": "短い"} and len(claude.asked) == 1
+
+
+def replacement(a, b, line=0):
+    return {"line": line, "from": a, "to": b}
+
+
+def test_corrections_that_all_miss_are_reported_and_asked_for_again(monkeypatch, tmp_path):
+    miss, far, fit = replacement("ない", "x"), replacement("本文", "x", line=5), replacement("本文", "訂正")
+    claude = Claude(monkeypatch, "あ" * 500, "い" * 500, fixes=[[miss], [far], [miss, fit]])
+    _, turns, used, errors = summarise(tmp_path)
+    assert turns[0]["text"] == "本文" and used == [] and set(errors) == {"corrections 0-0"}
+    claude.asked.clear()
+    _, turns, used, errors = summarise(tmp_path)  # one that misses does not cost the one that fits
+    assert turns[0]["text"] == "訂正" and used == [fit] and errors == {}
+    claude.asked.clear()
+    assert summarise(tmp_path)[2] == [fit] and claude.asked == []
+
+
+@pytest.mark.parametrize("nothing", [[], [replacement("本文", "本文")]])
+def test_nothing_to_correct_is_a_valid_answer(monkeypatch, tmp_path, nothing):
+    claude = Claude(monkeypatch, "あ" * 500, fixes=[nothing])
+    assert summarise(tmp_path)[3] == {} and claude.asked.count("replacements") == 1

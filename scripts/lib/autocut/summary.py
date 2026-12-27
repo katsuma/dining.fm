@@ -192,8 +192,19 @@ def run(turns, names, description, terms, cache_dir, model, log=lambda message: 
         lo = max(0, a - CONTEXT)
         lines = render(turns[lo: b + CONTEXT], names, lo)
         prompt = FIX.format(first=a, last=b - 1, lines=lines, max_from=MAX_FROM, **given)
-        read = lambda answer: [r for r in answer["replacements"] if a <= r["line"] < b]
-        return attempt(f"corrections {a}-{b - 1}", prompt, FIX_SCHEMA, read, [])
+        name = f"corrections {a}-{b - 1}"
+
+        def read(answer):
+            """The replacements that fit. A few that do not are normal; if none does, the answer is unusable."""
+            listed = [r for r in answer["replacements"] if r["from"] != r["to"]]
+            fitting = apply(turns, [r for r in listed if a <= r["line"] < b])[1]
+            if listed and not fitting:
+                raise RuntimeError(f"none of the {len(listed)} replacements fits the transcript")
+            if len(fitting) < len(listed):
+                log(f"{name}: {len(listed) - len(fitting)} of {len(listed)} replacements do not fit and are skipped")
+            return fitting
+
+        return attempt(name, prompt, FIX_SCHEMA, read, [])
 
     with ThreadPoolExecutor(4) as pool:
         corrected, used = apply(turns, [r for part in pool.map(fix, chunks(turns)) for r in part])
