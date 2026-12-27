@@ -146,7 +146,10 @@ def main():
 
     if args.evaluate:
         log("Aligning the published episode")
-        real = truth.recover(source / f"{args.episode}.mp3", paths, cache / "truth.json")
+        try:
+            real = truth.recover(source / f"{args.episode}.mp3", paths, cache / "truth.json")
+        except RuntimeError as error:
+            sys.exit(f"The cuts are written, but cannot be evaluated: {error}")
         baseline = plan.plan(units.split(levels, [[], []], []), [], style)
         result = {"autocut": evaluate.compare(cuts, real, samples / rate),
                   "pauses_only": evaluate.compare(baseline, real, samples / rate)}

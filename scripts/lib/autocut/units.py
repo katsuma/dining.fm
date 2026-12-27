@@ -14,7 +14,7 @@ QUIET = -26.0     # dB below a speaker's loud speech (95th percentile)
 MIN_PAUSE = 0.04
 MIN_SPEECH = 0.05
 SILENT = -80.0    # raw dB; a microphone whose loud speech is below this heard nothing
-UNEVEN = 12.0     # raw dB; two speakers' loud speech differs by less than this, bleed by more
+UNEVEN = 8.0      # raw dB; two speakers' loud speech differs by less than this, bleed by more
 SEAM = -14.0      # a filler run into its neighbour is split off only at a dip this deep
 
 _FILLER = re.compile(

@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
 
-from autocut import evaluate, fcpxml, judge, opening, plan, transcript, units  # noqa: E402
+from autocut import audio, evaluate, fcpxml, judge, opening, plan, transcript, truth, units  # noqa: E402
 
 
 def levels(*spans, seconds=10.0, speaker=0):
@@ -198,3 +198,33 @@ def test_a_failed_claude_call_is_a_runtime_error(monkeypatch, tmp_path, outcome)
     monkeypatch.setattr(judge.subprocess, "run", run)
     with pytest.raises(RuntimeError):
         judge.ask("prompt", {}, "m", tmp_path)
+
+
+def published(monkeypatch, one, two, aired):
+    """Align an episode that keeps 5-20s and 23-40s of `aired`."""
+    at = lambda s: int(s * truth.RATE)
+    files = {"mix": np.r_[aired[at(5):at(20)], aired[at(23):at(40)]], "one": one, "two": two}
+    monkeypatch.setattr(audio, "load", lambda name, rate: files[name])
+    return truth.recover("mix", ("one", "two"))
+
+
+def noise(seed):
+    rng = np.random.default_rng(seed)
+    size = 45 * truth.RATE
+    return rng.standard_normal(size) * np.repeat(rng.random(size // 1000 + 1), 1000)[:size]
+
+
+@pytest.mark.parametrize("silent", [None, 0, 1])
+def test_alignment_works_with_a_dead_microphone(monkeypatch, silent):
+    tracks = [noise(k) * (k != silent) for k in (0, 1)]
+    got = published(monkeypatch, *tracks, aired=sum(tracks))
+    assert got["range"] == pytest.approx([5, 40], abs=0.1)
+    assert [(c["start"], c["end"]) for c in got["cuts"]] == [pytest.approx((20, 23), abs=0.1)]
+
+
+def test_alignment_says_so_when_nothing_matches(monkeypatch):
+    dead = np.zeros(45 * truth.RATE)
+    with pytest.raises(RuntimeError):
+        published(monkeypatch, dead, dead, aired=noise(0))
+    with pytest.raises(RuntimeError):
+        published(monkeypatch, noise(1), noise(2), aired=noise(3))
