@@ -6,6 +6,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 BATCH, CONTEXT = 160, 12
+TIMEOUT = 900  # seconds
 
 PROMPT = """\
 2人で話す日本語ポッドキャストの粗編集をしています。発話を、音の切れ目で区切った「単位」の一覧にしました。
@@ -77,13 +78,19 @@ def ask(prompt, schema, model, cache_dir):
     cache = cache_dir / f"{key}.json"
     if cache.exists():
         return json.loads(cache.read_text())
-    done = subprocess.run(
-        ["claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--model", model,
-         "--output-format", "json", "--json-schema", json.dumps(schema)],
-        input=prompt, capture_output=True, text=True, timeout=900, cwd=cache_dir)
+    try:
+        done = subprocess.run(
+            ["claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--model", model,
+             "--output-format", "json", "--json-schema", json.dumps(schema)],
+            input=prompt, capture_output=True, text=True, timeout=TIMEOUT, cwd=cache_dir)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"claude -p gave no answer within {TIMEOUT}s") from None
     if done.returncode:
         raise RuntimeError(f"claude -p failed: {(done.stderr or done.stdout)[-500:]}")
-    reply = json.loads(done.stdout)
+    try:
+        reply = json.loads(done.stdout)
+    except ValueError:
+        raise RuntimeError(f"claude -p did not answer in JSON: {done.stdout[-500:]}") from None
     answer = reply.get("structured_output")
     if reply.get("is_error") or answer is None:
         raise RuntimeError(f"claude -p gave no usable answer: {str(reply.get('result'))[:500]}")

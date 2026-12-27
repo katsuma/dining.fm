@@ -12,6 +12,16 @@ MODEL = "mlx-community/whisper-large-v3-mlx"
 PROMPT = "えーと、あのー、なんか、そのー、うーん、えっと、まあ、で、あの、あ、はいはい、うん。"
 
 
+def mix(tracks):
+    """Sum of the tracks at similar loudness; a silent one adds nothing."""
+    total = None
+    for x in tracks:
+        size = np.abs(x)
+        x = x / (np.percentile(size, 99) or size.max() or 1)
+        total = x if total is None else total[: len(x)] + x[: len(total)]
+    return (total / (np.abs(total).max() or 1)).astype(np.float32)
+
+
 def transcribe(track_paths, cache_file):
     """Return [{start, end, text, p}] in raw seconds."""
     if cache_file.exists():
@@ -19,15 +29,8 @@ def transcribe(track_paths, cache_file):
 
     import mlx_whisper  # slow import, only needed on a cache miss
 
-    mix = None
-    for path in track_paths:
-        x = audio.load(path, RATE)
-        x = x / np.percentile(np.abs(x), 99)
-        mix = x if mix is None else mix[: len(x)] + x[: len(mix)]
-    mix = (mix / np.abs(mix).max()).astype(np.float32)
-
     result = mlx_whisper.transcribe(
-        mix, path_or_hf_repo=MODEL, language="ja", word_timestamps=True,
+        mix(audio.load(path, RATE) for path in track_paths), path_or_hf_repo=MODEL, language="ja", word_timestamps=True,
         condition_on_previous_text=False, initial_prompt=PROMPT)
     words = [
         {"start": round(float(w["start"]), 3), "end": round(float(w["end"]), 3),

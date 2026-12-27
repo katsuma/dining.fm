@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from .plan import talk_start
 from .truth import opening as opening_of
 
 STEP = 0.01
@@ -43,9 +44,8 @@ def compare(cuts, truth, duration, tolerance=0.25):
               "ignored_real_cuts": len(ignored), "all": measure([c for c in cuts if c["kind"] != "opening"])}
     for kind in sorted({c["kind"] for c in cuts} - {"opening"}):
         result[kind] = measure([c for c in cuts if c["kind"] == kind])
-    opening = [c["end"] for c in cuts if c["kind"] == "opening"]
-    if opening:  # negative: starts earlier than the published episode
-        result["opening_error"] = round(opening[0] - opening_of(truth), 2)
+    if any(c["kind"] == "opening" for c in cuts):  # negative: starts earlier than the published episode
+        result["opening_error"] = round(talk_start(cuts) - opening_of(truth), 2)
     got = _mask([(c["start"], c["end"]) for c in cuts], size) & scope
     result["real_cuts_touched"] = round(float(np.mean(
         [got[int(a / STEP): int(b / STEP) + 1].any() for a, b in real])), 3) if real else None
