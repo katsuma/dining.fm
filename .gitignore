@@ -8,3 +8,6 @@
 .env
 .env.development.local
 .well-known/
+
+# Python
+__pycache__/
