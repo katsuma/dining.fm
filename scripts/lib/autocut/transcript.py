@@ -24,7 +24,7 @@ def mix(tracks):
 
 def transcribe(track_paths, cache_file):
     """Return [{start, end, text, p}] in raw seconds."""
-    if cache_file.exists():
+    if audio.is_cached(cache_file, track_paths):
         return json.loads(cache_file.read_text())
 
     import mlx_whisper  # slow import, only needed on a cache miss

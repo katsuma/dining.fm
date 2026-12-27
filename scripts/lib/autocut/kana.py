@@ -19,7 +19,7 @@ CHUNK, MARGIN = 20.0, 2.0  # seconds; margins are decoded but thrown away
 
 def transcribe(track_paths, cache_file):
     """Return, per track, [[start, end, kana, confidence]] in raw seconds."""
-    if cache_file.exists():
+    if audio.is_cached(cache_file, track_paths):
         return json.loads(cache_file.read_text())
 
     import torch

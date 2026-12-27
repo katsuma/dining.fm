@@ -1,16 +1,18 @@
 """Run with: uv run --python 3.12 --with pytest --with numpy pytest tests/autocut"""
 
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
 
-from autocut import audio, evaluate, fcpxml, judge, opening, plan, transcript, truth, units  # noqa: E402
+from autocut import audio, evaluate, fcpxml, judge, kana, opening, plan, transcript, truth, units  # noqa: E402
 
 
 def levels(*spans, seconds=10.0, speaker=0):
@@ -228,3 +230,29 @@ def test_alignment_says_so_when_nothing_matches(monkeypatch):
         published(monkeypatch, dead, dead, aired=noise(0))
     with pytest.raises(RuntimeError):
         published(monkeypatch, noise(1), noise(2), aired=noise(3))
+
+
+@pytest.mark.parametrize("read", [
+    lambda paths, cache: transcript.transcribe(paths[1:], cache),
+    lambda paths, cache: kana.transcribe(paths[1:], cache),
+    lambda paths, cache: truth.recover(paths[0], paths[1:], cache)])
+def test_caches_are_not_used_after_the_audio_changed(monkeypatch, tmp_path, read):
+    class Redone(Exception):
+        pass
+    def redo(*_, **__):
+        raise Redone
+    monkeypatch.setattr(audio, "load", redo)
+    for name in ("mlx_whisper", "torch", "transformers", "huggingface_hub"):  # not needed for this
+        monkeypatch.setitem(sys.modules, name, MagicMock())
+    (tmp_path / "vocab.json").write_text("{}")
+    sys.modules["huggingface_hub"].hf_hub_download.return_value = tmp_path / "vocab.json"
+    paths, cache = [tmp_path / n for n in ("mix.mp3", "one.aif", "two.aif")], tmp_path / "cache.json"
+    for p in paths:
+        p.write_text("")
+        os.utime(p, (1000, 1000))
+    cache.write_text("[1]")
+    os.utime(cache, (2000, 2000))
+    assert read(paths, cache) == [1]
+    os.utime(paths[2], (3000, 3000))
+    with pytest.raises(Redone):
+        read(paths, cache)

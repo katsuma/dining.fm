@@ -79,7 +79,8 @@ def _fit(mix, a, b, offset, t0, t1):
 def recover(mix_path, track_paths, cache_file=None):
     """Return {range, cuts}: the raw span the episode covers, and what was removed from it."""
     if cache_file and cache_file.exists():
-        return json.loads(cache_file.read_text())
+        if audio.is_cached(cache_file, (mix_path, *track_paths)):
+            return json.loads(cache_file.read_text())
 
     mix, a, b = (_bandpass(audio.load(p, RATE)) for p in (mix_path, *track_paths))
     raws = (a, b)
