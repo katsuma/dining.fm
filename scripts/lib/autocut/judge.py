@@ -72,12 +72,19 @@ def line(u):
     return f"{u['id']} {'AB'[u['who']]} {u['before']:.1f} {u['end'] - u['start']:.1f} | {kana or '(なし)'} | {u['text']}"
 
 
-def ask(prompt, schema, model, cache_dir):
-    """One cached, tool-less question to Claude, answered as JSON."""
+def ask(prompt, schema, model, cache_dir, read=lambda answer: answer):
+    """One cached, tool-less question to Claude, answered as JSON and passed through `read`.
+
+    An answer that `read` raises on is not cached, and one cached earlier is asked for again.
+    """
     key = hashlib.sha256(f"{model}\n{json.dumps(schema)}\n{prompt}".encode()).hexdigest()[:20]
     cache = cache_dir / f"{key}.json"
     if cache.exists():
-        return json.loads(cache.read_text())
+        answer = json.loads(cache.read_text())
+        try:
+            return read(answer)
+        except Exception:
+            pass  # unusable: ask again
     try:
         done = subprocess.run(
             ["claude", "-p", "--safe-mode", "--no-session-persistence", "--tools", "", "--model", model,
@@ -94,8 +101,9 @@ def ask(prompt, schema, model, cache_dir):
     answer = reply.get("structured_output")
     if reply.get("is_error") or answer is None:
         raise RuntimeError(f"claude -p gave no usable answer: {str(reply.get('result'))[:500]}")
+    result = read(answer)
     cache.write_text(json.dumps(answer, ensure_ascii=False))
-    return answer
+    return result
 
 
 def judge(units, cache_dir, model, style="tight"):

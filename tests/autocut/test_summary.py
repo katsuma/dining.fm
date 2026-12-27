@@ -1,5 +1,7 @@
 """Run with: uv run --python 3.12 --with pytest --with numpy pytest tests/autocut"""
 
+import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -72,12 +74,12 @@ def test_embedding_text_repeats_the_main_theme():
 
 
 def test_one_failure_does_not_cost_the_other_fields(monkeypatch, tmp_path):
-    def ask(prompt, schema, model, cache_dir):
+    def ask(prompt, schema, model, cache_dir, read):
         wanted = schema["required"]
         if wanted == ["replacements"]:
             raise RuntimeError("broken")
-        return {"summary": "短い"} if wanted == ["summary"] else {"topics": ["T"]} if wanted == ["topics"] \
-            else {"main": ["M"], "sub": []}
+        return read({"summary": "短い"} if wanted == ["summary"] else {"topics": ["T"]} if wanted == ["topics"]
+                    else {"main": ["M"], "sub": []})
     monkeypatch.setattr(judge, "ask", ask)
     fields, turns, used, errors = summary.run([turn("本文")], NAMES, "説明", "用語", tmp_path, "m")
     assert fields == {"summary": None, "topics": ["T"], "embedding_text": "M M M"}
@@ -85,13 +87,55 @@ def test_one_failure_does_not_cost_the_other_fields(monkeypatch, tmp_path):
     assert set(errors) == {"summary", "corrections 0-0"}
 
 
+class Claude:
+    """Stands in for `claude -p`; `summaries` are its successive answers to the summary question."""
+
+    def __init__(self, monkeypatch, *summaries):
+        self.summaries, self.asked = list(summaries), []
+        monkeypatch.setattr(subprocess, "run", self.run)
+
+    def run(self, command, **_):
+        wanted = json.loads(command[command.index("--json-schema") + 1])["required"]
+        self.asked.append(wanted[0])
+        answer = {"summary": self.summaries.pop(0)} if wanted == ["summary"] else \
+            {"replacements": [], "topics": ["T"], "main": ["M"], "sub": []}
+        return subprocess.CompletedProcess(command, 0, json.dumps({"structured_output": {k: answer[k] for k in wanted}}), "")
+
+
+def summarise(cache):
+    return summary.run([turn("本文")], NAMES, "説明", "用語", cache, "m")
+
+
 def test_a_second_attempt_clears_the_error(monkeypatch, tmp_path):
-    calls = []
-    def ask(prompt, schema, *_):
-        calls.append(prompt)
-        if schema["required"] == ["summary"]:
-            return {"summary": "あ" * (500 if sum(p.rstrip() == prompt.rstrip() for p in calls) > 1 else 5)}
-        return {"replacements": [], "topics": ["T"], "main": ["M"], "sub": []}
-    monkeypatch.setattr(judge, "ask", ask)
-    fields, _, _, errors = summary.run([turn("本文")], NAMES, "説明", "用語", tmp_path, "m")
+    Claude(monkeypatch, "短い", "あ" * 500)
+    fields, _, _, errors = summarise(tmp_path)
     assert len(fields["summary"]) == 500 and errors == {}
+
+
+def test_unusable_answers_are_asked_for_again_on_the_next_run(monkeypatch, tmp_path):
+    claude = Claude(monkeypatch, "短い", "短い", "あ" * 500)
+    fields, _, _, errors = summarise(tmp_path)
+    assert fields["summary"] is None and set(errors) == {"summary"}
+    claude.asked.clear()
+    fields, _, _, errors = summarise(tmp_path)
+    assert len(fields["summary"]) == 500 and errors == {}
+    assert claude.asked == ["summary"]  # the other fields came from the cache
+    claude.asked.clear()
+    summarise(tmp_path)
+    assert claude.asked == []
+
+
+def test_an_unusable_answer_cached_earlier_is_replaced(monkeypatch, tmp_path):
+    claude = Claude(monkeypatch, "あ" * 500, "い" * 500)
+    summarise(tmp_path)
+    for path in tmp_path.glob("*.json"):
+        if "summary" in json.loads(path.read_text()):
+            path.write_text(json.dumps({"summary": "短い"}))
+    claude.asked.clear()
+    assert summarise(tmp_path)[0]["summary"] == "い" * 500 and claude.asked == ["summary"]
+
+
+def test_ask_without_a_check_returns_and_caches_any_answer(monkeypatch, tmp_path):
+    claude = Claude(monkeypatch, "短い")
+    ask = lambda: judge.ask("p", {"required": ["summary"]}, "m", tmp_path)
+    assert ask() == ask() == {"summary": "短い"} and len(claude.asked) == 1

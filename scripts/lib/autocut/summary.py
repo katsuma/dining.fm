@@ -179,8 +179,7 @@ def run(turns, names, description, terms, cache_dir, model, log=lambda message: 
     def attempt(name, prompt, schema, read, otherwise):
         for last in (False, True):
             try:
-                # A cached answer that turned out unusable must not be read again.
-                answer = read(judge.ask(prompt + ("\n" if last else ""), schema, model, cache_dir))
+                answer = judge.ask(prompt, schema, model, cache_dir, read)
                 errors.pop(name, None)
                 return answer
             except Exception as error:  # whatever goes wrong here must not cost the other fields

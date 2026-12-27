@@ -56,10 +56,10 @@ def main():
         log(f"{name}: {seconds[name]}s")
         return result
 
-    measure = lambda path: units.relative(audio.envelope(audio.load(path, LEVEL_RATE), LEVEL_RATE))
+    measure = lambda path: audio.envelope(audio.load(path, LEVEL_RATE), LEVEL_RATE)
     words = timed("transcribe", transcript.transcribe, paths, cache / "words.json")
     with ThreadPoolExecutor(2) as pool:
-        levels = timed("levels", lambda: list(pool.map(measure, paths)))
+        levels = timed("levels", lambda: units.relative_pair(list(pool.map(measure, paths))))
     # Not cached: the mp3 may have been exported again since.
     pieces = timed("align", truth.recover, source / f"{args.episode}.mp3", paths)["pieces"]
     heard = aired.select(words, pieces)
