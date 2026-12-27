@@ -70,7 +70,7 @@ def _split_fillers(span, tokens, loud):
 
 
 def split(levels, kana, words):
-    """Return units [{id, start, end, before, after, who, kana, text, db}] in raw seconds."""
+    """Return units [{id, start, end, before, after, edges, who, kana, text, ...}] in raw seconds."""
     loud = np.maximum(*levels)
     speech = loud > QUIET
     for i, j in _runs(~speech):
@@ -94,6 +94,7 @@ def split(levels, kana, words):
             "id": k, "start": round(a, 2), "end": round(b, 2),
             "before": round(a - (spans[k - 1][1] if k else 0), 2),
             "after": round((spans[k + 1][0] if k + 1 < len(spans) else len(loud) * HOP) - b, 2),
+            "edges": [float(loud[max(0, i - 1): i + 1].max()) for i in (s.start, s.stop)],
             "share": share, "kana": ["", ""], "text": ""})
     # A CTC token fires at or slightly before its sound; allow for that.
     for start, end, char, me in tokens:

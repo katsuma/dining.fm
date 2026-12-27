@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from .truth import opening as opening_of
+
 STEP = 0.01
 THEME = 20.0      # longer removals are whole topics: out of scope, ignored
 LOW_CONF = 0.4    # recovered cuts below this are neither right nor wrong
@@ -38,9 +40,12 @@ def compare(cuts, truth, duration, tolerance=0.25):
                 "recall": ratio(hit, want.sum() * STEP)}
 
     result = {"real_cuts": len(real), "real_seconds": round(float(want.sum() * STEP), 1),
-              "ignored_real_cuts": len(ignored), "all": measure(cuts)}
-    for kind in sorted({c["kind"] for c in cuts}):
+              "ignored_real_cuts": len(ignored), "all": measure([c for c in cuts if c["kind"] != "opening"])}
+    for kind in sorted({c["kind"] for c in cuts} - {"opening"}):
         result[kind] = measure([c for c in cuts if c["kind"] == kind])
+    opening = [c["end"] for c in cuts if c["kind"] == "opening"]
+    if opening:  # negative: starts earlier than the published episode
+        result["opening_error"] = round(opening[0] - opening_of(truth), 2)
     got = _mask([(c["start"], c["end"]) for c in cuts], size) & scope
     result["real_cuts_touched"] = round(float(np.mean(
         [got[int(a / STEP): int(b / STEP) + 1].any() for a, b in real])), 3) if real else None

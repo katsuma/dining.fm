@@ -164,3 +164,9 @@ def recover(mix_path, track_paths, cache_file=None):
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps(result))
     return result
+
+
+def opening(truth):
+    """Raw time at which the published episode starts."""
+    first = truth["cuts"][0] if truth["cuts"] else None
+    return first["start"] - first["mix"] if first else truth["range"][0]

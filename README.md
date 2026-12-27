@@ -36,13 +36,14 @@ This template comes with [Tailwind CSS](https://tailwindcss.com/) already config
 
 ## Rough-cutting a recording
 
-`scripts/autocut <episode>` turns the two raw microphone tracks of a Logic Pro project into an FCPXML whose regions already have long pauses, fillers and false starts cut out. Import it in Logic Pro and finish by hand; regions reference the untouched raw files, so any edge can be dragged back out.
+`scripts/autocut <episode>` turns the two raw microphone tracks of a Logic Pro project into an FCPXML with the sound check at the head, long pauses, fillers and false starts already cut out. Import it in Logic Pro and finish by hand; regions reference the untouched raw files, so any edge can be dragged back out, including the very first one. If the talk opens with an introduction, it is kept, and an `opening-alternative` row in the .csv gives the time where the topic itself starts.
 
 ```sh
 export MP3_DIR=...      # holds <episode>.logicx and <episode>.mp3 (read only)
 export AUTOCUT_DIR=...  # receives <episode>-autocut.fcpxml, .csv (list of cuts) and caches
 
 scripts/autocut 203
+scripts/autocut 203 --gentle       # fewer, safer cuts and longer pauses
 scripts/autocut 203 --pauses-only  # no transcription, no Claude
 scripts/autocut 203 --evaluate     # also compare with the published mp3
 ```
