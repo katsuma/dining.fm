@@ -49,7 +49,7 @@ def _search(mix, raws, energies, start, width, lo, hi):
 
 
 def _fit(mix, a, b, offset, t0, t1):
-    """R^2 of the mix explained by both raw tracks at `offset`, per hop in [t0, t1)."""
+    """R^2 of the mix explained by the raw tracks at `offset`, per hop in [t0, t1)."""
     hop, win = HOP_SAMPLES, int(WIN * RATE)
     s0, s1 = t0 * hop - win // 2, t1 * hop + win
     out = np.zeros(t1 - t0)
@@ -66,8 +66,11 @@ def _fit(mix, a, b, offset, t0, t1):
 
     mm, pp, qq, mp, mq, pq = (roll(x)[::hop] for x in (m * m, p * p, q * q, m * p, m * q, p * q))
     det = pp * qq - pq * pq
+    # With one track silent, or both alike, there is no joint fit: the better single one counts.
+    one = np.maximum(*(np.where(e > 1e-9 * max(pp.max(), qq.max()), c * c / np.maximum(e, 1e-18), 0)
+                       for e, c in ((pp, mp), (qq, mq))))
     r2 = np.where(det > 1e-6 * pp * qq,
-                  (mp * mp * qq - 2 * mp * mq * pq + mq * mq * pp) / (det + 1e-18), 0) / (mm + 1e-12)
+                  (mp * mp * qq - 2 * mp * mq * pq + mq * mq * pp) / (det + 1e-18), one) / (mm + 1e-12)
     k = min(len(r2), len(out))
     out[:k] = np.clip(r2[:k], 0, 1)
     return out
@@ -77,7 +80,8 @@ def recover(mix_path, track_paths, cache_file=None):
     """Return {range, cuts, pieces}: the raw span the episode covers, what was removed from it,
     and the raw spans [start, end] that were aired, in the order of the episode."""
     if cache_file and cache_file.exists():
-        return json.loads(cache_file.read_text())
+        if audio.is_cached(cache_file, (mix_path, *track_paths)):
+            return json.loads(cache_file.read_text())
 
     mix, a, b = (_bandpass(audio.load(p, RATE)) for p in (mix_path, *track_paths))
     raws = (a, b)
@@ -93,6 +97,8 @@ def recover(mix_path, track_paths, cache_file=None):
     slack = max(0, len(a) - len(mix)) + 60 * RATE
     st, off, sc = scan(3.0, 5.0, lambda s: (s - 60 * RATE, s + slack))
     good = sc > 0.55
+    if not good.any():
+        raise RuntimeError("the published episode does not match the raw tracks anywhere")
     st, off = st[good], off[good]
     med = np.array([np.median(off[max(0, i - 3):i + 4]) for i in range(len(off))])
     keep = np.abs(off - med) < 60 * RATE
@@ -161,6 +167,8 @@ def recover(mix_path, track_paths, cache_file=None):
         cuts.append({"start": round(at + op, 3), "end": round(at + oq, 3), "mix": round(at, 3),
                      "conf": round(float(conf), 3), "unmatched": round((j0 - i1) * HOP, 2)})
     aired = [i for i, r in enumerate(runs) if (r[1] - r[0]) * HOP > 1]
+    if not aired:
+        raise RuntimeError("the published episode could not be aligned with the raw tracks")
     first, last = runs[aired[0]], runs[aired[-1]]
     result = {"range": [round(first[0] * HOP + states[first[2]]["off"] / RATE, 3),
                         round(last[1] * HOP + states[last[2]]["off"] / RATE, 3)],

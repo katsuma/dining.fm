@@ -13,14 +13,23 @@ from .audio import HOP
 QUIET = -26.0     # dB below a speaker's loud speech (95th percentile)
 MIN_PAUSE = 0.04
 MIN_SPEECH = 0.05
+SILENT = -80.0    # raw dB; a microphone whose loud speech is below this heard nothing
+UNEVEN = 8.0      # raw dB; two speakers' loud speech differs by less than this, bleed by more
 SEAM = -14.0      # a filler run into its neighbour is split off only at a dip this deep
 
 _FILLER = re.compile(
     r"(?:え+ー*っ*と+ー*|え+ー*|あ+の+ー*|そ+の+ー*|ま+あ*ー*|な+ん?か+ー*|う+ー*ん+ー*|ん+ー+|と+ー+|て+あの)+")
 
 
-def relative(level):
-    return level - np.percentile(level, 95)
+def relative(level, floor=SILENT):
+    """Level relative to the speaker's loud speech, taken to be at least `floor`."""
+    return level - max(np.percentile(level, 95), floor)
+
+
+def relative_pair(levels):
+    """Like relative(), but the mic of someone who hardly talks is not judged by the bleed on it."""
+    loudest = max(np.percentile(level, 95) for level in levels)
+    return [relative(level, max(SILENT, loudest - UNEVEN)) for level in levels]
 
 
 def _runs(mask):

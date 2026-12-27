@@ -98,7 +98,7 @@ def main():
     style = "gentle" if args.gentle else "tight"
     start = later = None
     log("Measuring levels")
-    levels = [units.relative(audio.envelope(audio.load(p, rate), rate)) for p in paths]
+    levels = units.relative_pair([audio.envelope(audio.load(p, rate), rate) for p in paths])
     if args.pauses_only:
         speech, decisions = units.split(levels, [[], []], []), []
     else:
@@ -124,13 +124,16 @@ def main():
     write_csv(out / f"{name}.csv", cuts, later)
     print(out / f"{name}.fcpxml")
     if start:
-        print(f"The talk starts at {cuts[0]['end']:.2f}s; drag the first region's left edge to go back")
+        print(f"The talk starts at {plan.talk_start(cuts):.2f}s; drag the first region's left edge to go back")
     print(f"{len(cuts)} cuts, {sum(c['end'] - c['start'] for c in cuts):.0f}s removed "
           f"of {samples / rate:.0f}s")
 
     if args.evaluate:
         log("Aligning the published episode")
-        real = truth.recover(source / f"{args.episode}.mp3", paths, cache / "truth.json")
+        try:
+            real = truth.recover(source / f"{args.episode}.mp3", paths, cache / "truth.json")
+        except RuntimeError as error:
+            sys.exit(f"The cuts are written, but cannot be evaluated: {error}")
         baseline = plan.plan(units.split(levels, [[], []], []), [], style)
         result = {"autocut": evaluate.compare(cuts, real, samples / rate),
                   "pauses_only": evaluate.compare(baseline, real, samples / rate)}

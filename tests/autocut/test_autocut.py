@@ -1,15 +1,18 @@
 """Run with: uv run --python 3.12 --with pytest --with numpy pytest tests/autocut"""
 
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
 
-from autocut import evaluate, fcpxml, judge, opening, plan, units  # noqa: E402
+from autocut import audio, evaluate, fcpxml, judge, kana, opening, plan, transcript, truth, units  # noqa: E402
 
 
 def levels(*spans, seconds=10.0, speaker=0):
@@ -131,3 +134,125 @@ def test_evaluation_ignores_theme_cuts_and_unaired_audio():
     assert got["real_cuts"] == 1 and got["all"]["cuts"] == 1
     assert got["all"]["precision"] == pytest.approx(0.5) == got["all"]["recall"]
     assert got["all"]["precision_tolerant"] == pytest.approx(0.75)
+
+
+def recording(*spans, seconds=30.0, level=-30.0):
+    """Raw level of a mic on which someone talks during the spans."""
+    out = np.full(int(seconds * 100), -90.0)
+    for a, b in spans:
+        out[round(a * 100):round(b * 100)] = level
+    return out
+
+
+def test_bleed_is_recognised_on_the_mic_of_someone_who_hardly_talks():
+    one = recording((1, 9), (10, 19), (21, 29))
+    two = np.maximum(recording((9.2, 9.8)), np.where(one > -90, one - 25, -90))  # 2% of the time, plus bleed
+    token = [2.0, 2.1, "あ", 0.9]
+    got = units.split(units.relative_pair([one, two]), [[token], [token, [9.4, 9.5, "い", 0.9]]], [])
+    assert [u["kana"] for u in got[:2]] == [["あ", ""], ["", "い"]]
+
+
+def test_a_dead_microphone_does_not_hide_pauses():
+    dead = np.full(3000, -120.0)
+    got = units.split(units.relative_pair([recording((1, 9), (10, 19)), dead]), [[], []], [])
+    assert [(u["start"], u["end"]) for u in got] == [(1, 9), (10, 19)]
+    assert units.split(units.relative_pair([dead, dead]), [[], []], []) == []
+
+
+def test_levels_of_an_ordinary_pair_are_each_measured_on_their_own():
+    pair = [recording((1, 9)), recording((10, 19), level=-37.0)]
+    assert [lv.max() for lv in units.relative_pair(pair)] == [0, 0]
+
+
+def test_silent_tracks_do_not_spoil_the_mix():
+    voice, dead, sparse = (np.zeros(1000, np.float32) for _ in range(3))
+    voice[::2], sparse[:5] = 0.5, 0.1
+    for tracks in ([voice, dead], [dead, voice], [voice, sparse], [dead, dead]):
+        mix = transcript.mix(tracks)
+        assert np.isfinite(mix).all() and mix.dtype == np.float32
+        assert np.abs(mix).max() == (1 if any(t.any() for t in tracks) else 0)
+
+
+def test_removals_at_either_end_are_cut():
+    speech = units.split(levels((1, 1.5), (2, 3), (3.1, 5), (6, 6.5)), [[], []], [])
+    drop = lambda k: {"from": k, "to": k, "kind": "filler", "reason": "x", "confidence": "high"}
+    got = plan.plan(speech, [drop(0), drop(3)])
+    assert [c["kind"] for c in got] == ["filler", "filler"]
+    assert got[0]["start"] == 0 and 1.5 < got[0]["end"] <= 2
+    assert 5 <= got[1]["start"] < 6 and got[1]["end"] == 10
+    assert plan.plan(speech, [drop(k) for k in range(4)]) == []  # never the whole recording
+
+
+def test_removal_right_after_the_sound_check_joins_it():
+    speech = units.split(levels((1, 1.2), (3, 3.5), (4, 6)), [[], []], [])
+    got = plan.plan(speech, [{"from": 1, "to": 1, "kind": "filler", "reason": "x", "confidence": "high"}], opening=1)
+    assert [c["kind"] for c in got] == ["opening", "filler"]
+    assert got[0]["end"] == got[1]["start"] and 3.5 < got[1]["end"] <= 4
+    assert plan.talk_start(got) == got[1]["end"]
+
+
+@pytest.mark.parametrize("outcome", ["timeout", "garbage"])
+def test_a_failed_claude_call_is_a_runtime_error(monkeypatch, tmp_path, outcome):
+    def run(*args, **kwargs):
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired("claude", 900)
+        return subprocess.CompletedProcess(args, 0, stdout="not json", stderr="")
+    monkeypatch.setattr(judge.subprocess, "run", run)
+    with pytest.raises(RuntimeError):
+        judge.ask("prompt", {}, "m", tmp_path)
+
+
+def published(monkeypatch, one, two, aired):
+    """Align an episode that keeps 5-20s and 23-40s of `aired`."""
+    at = lambda s: int(s * truth.RATE)
+    files = {"mix": np.r_[aired[at(5):at(20)], aired[at(23):at(40)]], "one": one, "two": two}
+    monkeypatch.setattr(audio, "load", lambda name, rate: files[name])
+    return truth.recover("mix", ("one", "two"))
+
+
+def noise(seed):
+    rng = np.random.default_rng(seed)
+    size = 45 * truth.RATE
+    return rng.standard_normal(size) * np.repeat(rng.random(size // 1000 + 1), 1000)[:size]
+
+
+@pytest.mark.parametrize("silent", [None, 0, 1])
+def test_alignment_works_with_a_dead_microphone(monkeypatch, silent):
+    tracks = [noise(k) * (k != silent) for k in (0, 1)]
+    got = published(monkeypatch, *tracks, aired=sum(tracks))
+    assert got["range"] == pytest.approx([5, 40], abs=0.1)
+    assert [(c["start"], c["end"]) for c in got["cuts"]] == [pytest.approx((20, 23), abs=0.1)]
+
+
+def test_alignment_says_so_when_nothing_matches(monkeypatch):
+    dead = np.zeros(45 * truth.RATE)
+    with pytest.raises(RuntimeError):
+        published(monkeypatch, dead, dead, aired=noise(0))
+    with pytest.raises(RuntimeError):
+        published(monkeypatch, noise(1), noise(2), aired=noise(3))
+
+
+@pytest.mark.parametrize("read", [
+    lambda paths, cache: transcript.transcribe(paths[1:], cache),
+    lambda paths, cache: kana.transcribe(paths[1:], cache),
+    lambda paths, cache: truth.recover(paths[0], paths[1:], cache)])
+def test_caches_are_not_used_after_the_audio_changed(monkeypatch, tmp_path, read):
+    class Redone(Exception):
+        pass
+    def redo(*_, **__):
+        raise Redone
+    monkeypatch.setattr(audio, "load", redo)
+    for name in ("mlx_whisper", "torch", "transformers", "huggingface_hub"):  # not needed for this
+        monkeypatch.setitem(sys.modules, name, MagicMock())
+    (tmp_path / "vocab.json").write_text("{}")
+    sys.modules["huggingface_hub"].hf_hub_download.return_value = tmp_path / "vocab.json"
+    paths, cache = [tmp_path / n for n in ("mix.mp3", "one.aif", "two.aif")], tmp_path / "cache.json"
+    for p in paths:
+        p.write_text("")
+        os.utime(p, (1000, 1000))
+    cache.write_text("[1]")
+    os.utime(cache, (2000, 2000))
+    assert read(paths, cache) == [1]
+    os.utime(paths[2], (3000, 3000))
+    with pytest.raises(Redone):
+        read(paths, cache)

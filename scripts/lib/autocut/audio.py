@@ -1,10 +1,17 @@
 """Audio loading and level envelopes. Source files are only ever read."""
 
 import subprocess
+from pathlib import Path
 
 import numpy as np
 
 HOP = 0.01  # seconds per envelope frame
+
+
+def is_cached(cache_file, sources):
+    """Whether the cache exists and none of the audio files it was made from changed since."""
+    return cache_file.exists() and all(
+        Path(p).stat().st_mtime <= cache_file.stat().st_mtime for p in sources)
 
 
 def duration_samples(path):

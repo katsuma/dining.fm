@@ -60,8 +60,15 @@ def plan(units, decisions, style="tight", opening=None):
         for k in range(d["from"], d["to"] + 1):
             removed[k] = d
     kept = [u for u in units if u["id"] >= (opening or 0) and u["id"] not in removed]
-    for prev, nxt in zip(kept, kept[1:]):
+    if not kept:
+        return cuts
+    # The ends of the recording stand in for neighbours, so that a removal there is cut too.
+    head = {"id": (opening or 0) - 1, "end": cuts[0]["end"] if cuts else 0.0, "after": 0.0}
+    tail = {"id": len(units), "start": round(units[-1]["end"] + units[-1]["after"], 2), "before": 0.0}
+    for prev, nxt in zip([head, *kept], [*kept, tail]):
         inside = units[prev["id"] + 1: nxt["id"]]
+        if not inside and (prev is head or nxt is tail):
+            continue  # silence before the first word or after the last stays
         gap = nxt["start"] - prev["end"]
         if inside:
             why = removed[inside[0]["id"]]
@@ -80,3 +87,13 @@ def plan(units, decisions, style="tight", opening=None):
             "start": round(start, 2), "end": round(end, 2), "kind": kind, "reason": reason,
             "text": " ".join(x for u in inside for x in u["kana"] if x)})
     return cuts
+
+
+def talk_start(cuts):
+    """Raw time of the first sound that is kept: a removal may follow the sound check directly."""
+    at = 0.0
+    for c in cuts:
+        if c["start"] > at:
+            break
+        at = c["end"]
+    return at
