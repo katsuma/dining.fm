@@ -52,6 +52,25 @@ Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), ffmpeg and the 
 
 Tests: `uv run --python 3.12 --with pytest --with numpy pytest tests/autocut`
 
+## Rebuilding a summary without Gemini
+
+`scripts/rebuild-summary <episode>` sends the published mp3 to Gemini. With `--local` it works from the raw microphone tracks instead, and no audio leaves the Mac:
+
+1. The tracks are transcribed with Whisper, or read from the cache that `scripts/autocut` left behind.
+2. The published mp3 is aligned to the tracks, so that only what survived the edit is kept, in the order of the episode.
+3. The louder microphone tells who is speaking.
+4. Claude corrects names (as a list of replacements, never by rewriting the transcript) and writes the summary, topics and `embedding_text`, using the published description from the RSS feed and `KNOWN_TERMS` as references. Each is a separate question, so one that fails does not cost the others.
+
+```sh
+export MP3_DIR=... OUT_DIR=... AUTOCUT_DIR=...
+
+scripts/rebuild-summary 203 --local --dry-run  # writes $OUT_DIR/203_local.json and .txt, no database access
+scripts/rebuild-summary 203 --local            # also updates the summary in the database
+scripts/embed-episode 203 --local              # embeds the embedding_text of 203_local.json
+```
+
+It needs the Logic Pro project of the episode; use the default for older episodes without one. Add `--take N` when the project has several takes. The requirements and the tests are those of `scripts/autocut`.
+
 ---
 
 Built with ❤️ using React Router.
