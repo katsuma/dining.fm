@@ -8,9 +8,16 @@
 # ///
 """Prototype: rough-cut the video version of an episode for Final Cut Pro.
 
-    scripts/video-rough-cut words 203 --out DIR             # transcript in episode time
-    scripts/video-rough-cut build 203 placement.json --name N --out DIR   # .fcpxml and .mp4
+    scripts/video-rough-cut template 203 --out DIR            # describe the photos and videos, draft the spec
+    scripts/video-rough-cut make 203 --name N --out DIR       # placement, .fcpxml and .mp4
+    scripts/video-rough-cut make 203 --name N --out DIR --only-spec
+    scripts/video-rough-cut build 203 placement.json --name N --out DIR
     scripts/video-rough-cut compare placement.json edited.fcpxmld
+
+`make` follows the spec, a text file that scripts/lib/videocut/spec.py explains, and lets
+Claude fill in the rest unless told not to. It looks for the spec among the episode's
+photos and videos; --spec names another one. Only text and shrunken stills are sent to
+Claude, through the `claude` command, and answers are kept in DIR/cache.
 
 A placement says what is on screen when, in episode seconds:
     {"end": 600,
@@ -20,10 +27,12 @@ A placement says what is on screen when, in episode seconds:
 `src` is where a video starts, in seconds from its beginning.
 
 Environment:
-    MP3_DIR           directory with <episode>.logicx and <episode>.mp3 (read only)
-    AUTOCUT_DIR       caches of scripts/autocut, for words.json
-    VIDEO_MEDIA_DIR   photos and videos of the episode (read only)
-    VIDEO_BACKGROUND  background illustration (read only)
+    MP3_DIR            directory with <episode>.logicx and <episode>.mp3 (read only)
+    AUTOCUT_DIR        caches of scripts/autocut, for words.json
+    VIDEO_MEDIA_DIR    photos and videos of the episode (read only)
+    VIDEO_BACKGROUND   background illustration (read only)
+    VIDEO_DESCRIPTION  text file with the episode's description and "MM:SS title" chapters
+    VIDEO_SUMMARY      optional: result of scripts/lib/local-summary, for its corrections
 """
 
 import argparse
@@ -43,16 +52,117 @@ def folder(name):
     return Path(os.environ[name]).expanduser().resolve()
 
 
-def words(args):
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def hear(args):
+    """(Speech, opening theme or None), from the cache if the audio has not changed."""
+    from autocut import audio
     from autocut.tracks import find_tracks
-    from videocut import times
-    source, cache = folder("MP3_DIR"), folder("AUTOCUT_DIR") / "cache" / args.episode
+    from videocut import speech, theme, times
+    source, words = folder("MP3_DIR"), folder("AUTOCUT_DIR") / "cache" / args.episode / "words.json"
+    mp3 = source / f"{args.episode}.mp3"
     paths, _ = find_tracks(source / f"{args.episode}.logicx", None)
-    raw = json.loads((cache / "words.json").read_text())
-    heard, table = times.words(raw, source / f"{args.episode}.mp3", paths, args.out / "align.json")
-    (args.out / "words.json").write_text(json.dumps(heard, ensure_ascii=False))
-    for start, shift in table:
-        print(f"from {start:.1f}s of aired speech: +{shift}s", file=sys.stderr)
+    cache = args.out / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    kept = cache / "heard.json"
+    if audio.is_cached(kept, (mp3, words, *paths)):
+        heard = json.loads(kept.read_text())
+    else:
+        found, table = times.words(json.loads(words.read_text()), mp3, paths, cache / "align.json")
+        span = theme.gap(table)
+        heard = {"words": found, "shifts": table, "theme": theme.analyse(mp3, span) if span else None}
+        kept.write_text(json.dumps(heard, ensure_ascii=False))
+    summary = os.environ.get("VIDEO_SUMMARY")
+    corrections = json.loads(Path(summary).expanduser().read_text())["corrections"] if summary else []
+    return speech.Speech(heard["words"], corrections, args.end), heard["theme"]
+
+
+def template(args):
+    from videocut import materials, spec
+    items = materials.scan(folder("VIDEO_MEDIA_DIR"), args.out / "cache", args.model, log)
+    path = args.out / spec.NAME
+    if path.exists():
+        sys.exit(f"{path} already exists")
+    path.write_text(spec.template(items, args.episode + " 回"))
+    materials.overview(items, args.out / "素材一覧.jpg")
+    print(path, args.out / "素材一覧.jpg", sep="\n")
+
+
+def chapters(text, end, span):
+    """Chapters from lines like "01:34 title"; none is shown during the theme."""
+    import re
+    found = [(sum(int(x) * 60 ** i for i, x in enumerate(reversed(m[1].split(":")))), m[2].strip())
+             for m in re.finditer(r"^\s*(\d+(?::\d\d)+)\s+(.+)$", text, re.M)]
+    out = []
+    for (start, title), after in zip(found, [s for s, _ in found[1:]] + [float("inf")]):
+        stop = min(after, end)
+        if span and start < span[0] < stop <= span[1] + 30:
+            stop = span[0]
+        if start < stop:
+            out.append({"start": start, "end": stop, "text": title})
+    return out
+
+
+def make(args):
+    from videocut import materials, place, spec, theme, timeline
+    media_dir, cache = folder("VIDEO_MEDIA_DIR"), args.out / "cache"
+    saved, report = args.out / f"{args.name}.json", args.out / f"{args.name} 確認.txt"
+    if saved.exists():
+        sys.exit(f"{saved} already exists; choose another --name")
+    names = sorted(p.name for p in media_dir.iterdir()
+                   if p.suffix.lower() in timeline.VIDEO | materials.PICTURE and not p.name.startswith("."))
+    path = args.spec or media_dir / spec.NAME
+    if args.spec and not path.exists():
+        sys.exit(f"{path} does not exist")
+    wishes = spec.read(path.read_text() if path.exists() else "", spec.Files(names))
+    fill = False if args.only_spec else True if args.fill else wishes["fill"] is not False
+    speech, music = hear(args)
+    if music and music["bars"][0] >= args.end:
+        music = None
+    slots = theme.slots(music) if music else []
+    lengths = {n: timeline.probe(media_dir / n)[1] for n in names if spec.is_video(n)}
+    fixed, problems = spec.resolve(wishes, speech, lengths, slots)
+    problems = wishes["problems"] + problems
+    fixed["theme"] = place.theme_fixed(fixed["theme"], slots, fill, problems)
+    text = folder("VIDEO_DESCRIPTION").read_text()
+    media, captions, opening, spare, focus = [], [], [], [], {}
+    if fill:
+        items = materials.scan(media_dir, cache, args.model, log)
+        for i in items:
+            i |= wishes["memo"].get(i["file"], {})
+            i["usable"] = [[a, min(b, i["length"])] for a, b in i["usable"] if min(b, i["length"]) - a >= 1]
+        focus = {i["file"]: i["focus"] for i in items}
+        media, captions, spare = place.suggest(speech, items, fixed, text, music and music["gap"], args.model, cache / "claude")
+        used = {m["file"] for m in media + fixed["media"]}
+        if slots:
+            opening = place.suggest_theme(slots, fixed["theme"], items, used, text, args.model, cache / "claude")
+    fixed["media"], extra = place.around(fixed["media"], []), media
+    shots = place.around(fixed["media"], fixed["theme"], 1)
+    if len(shots) < len(fixed["media"]) + len(fixed["theme"]):
+        problems.append("時刻で指定した素材と重なったため、テーマ曲に指定した素材の一部が入っていません")
+    media = place.around(place.around(shots, opening, 1), extra)
+    captions = place.around(fixed["captions"], captions)
+    media, captions = place.finish(media, captions, lambda n: timeline.image_size(media_dir / n), focus)
+    placement = {"end": args.end, "chapters": chapters(text, args.end, music and music["gap"]), "media": media,
+                 "captions": captions, "candidates": spare, "problems": problems, "theme": music}
+    saved.write_text(json.dumps(placement, ensure_ascii=False, indent=1))
+    lines = [f"{args.name}: " + ("指定以外は自動で補いました" if fill else "指定したものだけで作りました"), "",
+             f"■ 確認してほしいこと({len(problems)}件)", *(f"- {p}" for p in problems or ["なし"]), "", "■ 入れたもの"]
+    from videocut.speech import clock
+    for i in sorted(media + captions, key=lambda i: i["start"]):
+        lines.append(f'{clock(i["start"])}-{clock(i["end"])} {"指定" if i["by"] == "spec" else "自動"} '
+                     + (i["file"] + (f' ({i["src"]:.1f}秒から)' if "src" in i else "") if "file" in i else f'字幕「{i["text"]}」')
+                     + f' … {i["why"]}')
+    lines += ["", "■ 見送った候補", *(f'{clock(i["start"])} {i.get("file") or i["text"]} … {i["why"]}' for i in spare)]
+    report.write_text("\n".join(lines) + "\n")
+    print(saved, report, sep="\n")
+    for p in problems:
+        log(f"要確認: {p}")
+    if not args.plan:
+        args.placement = saved
+        build(args)
 
 
 def build(args):
@@ -86,10 +196,23 @@ def compare(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(required=True)
-    p = sub.add_parser("words")
+    p = sub.add_parser("template")
     p.add_argument("episode")
     p.add_argument("--out", type=Path, required=True)
-    p.set_defaults(run=words)
+    p.add_argument("--model", default="opus", help="Claude model (default: %(default)s)")
+    p.set_defaults(run=template)
+    p = sub.add_parser("make")
+    p.add_argument("episode")
+    p.add_argument("--name", required=True, help="name of the files, the event and the project")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--end", type=float, default=600, help="seconds of the episode to cover (default: %(default)s)")
+    p.add_argument("--spec", type=Path, help="spec file, if not the one among the photos and videos")
+    how = p.add_mutually_exclusive_group()
+    how.add_argument("--only-spec", action="store_true", help="show nothing that the spec does not ask for")
+    how.add_argument("--fill", action="store_true", help="fill in the rest, whatever the spec says")
+    p.add_argument("--model", default="opus", help="Claude model (default: %(default)s)")
+    p.add_argument("--plan", action="store_true", help="stop after the placement; `build` makes the rest")
+    p.set_defaults(run=make)
     p = sub.add_parser("build")
     p.add_argument("episode")
     p.add_argument("placement", type=Path)

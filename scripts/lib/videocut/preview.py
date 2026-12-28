@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .timeline import CAPTION_STYLE, CHAPTER_STYLE, VIDEO
 
-W, H, FPS = 1280, 720, 30
+W, H, FPS = 1280, 720, 60
 FONTS = {"W4": "/System/Library/Fonts/ヒラギノ丸ゴ ProN W4.ttc", "W8": "/System/Library/Fonts/ヒラギノ角ゴシック W8.ttc"}
 
 

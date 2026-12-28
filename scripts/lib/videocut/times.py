@@ -7,11 +7,12 @@ piece is located in the mp3 itself.
 
 import numpy as np
 
-from autocut import aired, audio, truth
+from autocut import aired, audio, truth, units
 
 RATE = truth.RATE
 PROBE = 8.0     # seconds of a piece used to find it
 AHEAD = 90.0    # longest insert looked for
+LEVEL_RATE = 16000  # as scripts/lib/local-summary measures them
 SURE = 0.5      # correlation needed to believe a new shift
 
 
@@ -51,8 +52,27 @@ def to_episode(t, table):
     return round(t + [s for start, s in table if start <= t + 1e-6][-1], 2)
 
 
+def _number(heard, levels):
+    """Give every word the number of its line in the summary's transcript, which corrections refer to."""
+    turns = aired.turns(heard, aired.speakers(heard, levels))
+    left, n = 0, -1
+    for w in heard:
+        size = len("".join(w["text"].split()))
+        while left <= 0 and n + 1 < len(turns):
+            n += 1
+            left = len("".join(turns[n]["text"].split()))
+        w["line"] = n
+        left -= size
+    return heard
+
+
 def words(raw_words, mix_path, track_paths, cache_file=None):
+    """([word with `at`, `until` and `line`], shifts), times in episode seconds."""
     pieces = truth.recover(mix_path, track_paths, cache_file)["pieces"]
     table = shifts(mix_path, track_paths, pieces)
-    heard = aired.select(raw_words, pieces)
-    return [w | {"at": to_episode(w["at"], table)} for w in heard], table
+    levels = units.relative_pair([audio.envelope(audio.load(p, LEVEL_RATE), LEVEL_RATE) for p in track_paths])
+    out = []
+    for w in _number(aired.select(raw_words, pieces), levels):
+        at = to_episode(w["at"], table)
+        out.append(w | {"at": at, "until": round(at + min(1.0, max(0.05, w["end"] - w["start"])), 2)})
+    return out, table
