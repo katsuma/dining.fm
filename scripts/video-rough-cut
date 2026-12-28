@@ -1,0 +1,108 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11,<3.14"
+# dependencies = [
+#   "numpy>=2",
+#   "pillow>=11",
+# ]
+# ///
+"""Prototype: rough-cut the video version of an episode for Final Cut Pro.
+
+    scripts/video-rough-cut words 203 --out DIR             # transcript in episode time
+    scripts/video-rough-cut build 203 placement.json --name N --out DIR   # .fcpxml and .mp4
+    scripts/video-rough-cut compare placement.json edited.fcpxmld
+
+A placement says what is on screen when, in episode seconds:
+    {"end": 600,
+     "chapters": [{"start", "end", "text"}],
+     "captions": [{"start", "end", "text", "size"?}],
+     "media":    [{"start", "end", "file", "src"?, "scale"?, "position"?}]}
+`src` is where a video starts, in seconds from its beginning.
+
+Environment:
+    MP3_DIR           directory with <episode>.logicx and <episode>.mp3 (read only)
+    AUTOCUT_DIR       caches of scripts/autocut, for words.json
+    VIDEO_MEDIA_DIR   photos and videos of the episode (read only)
+    VIDEO_BACKGROUND  background illustration (read only)
+"""
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+sys.dont_write_bytecode = True
+
+
+def folder(name):
+    if name not in os.environ:
+        sys.exit(f"{name} is not set; see --help")
+    return Path(os.environ[name]).expanduser().resolve()
+
+
+def words(args):
+    from autocut.tracks import find_tracks
+    from videocut import times
+    source, cache = folder("MP3_DIR"), folder("AUTOCUT_DIR") / "cache" / args.episode
+    paths, _ = find_tracks(source / f"{args.episode}.logicx", None)
+    raw = json.loads((cache / "words.json").read_text())
+    heard, table = times.words(raw, source / f"{args.episode}.mp3", paths, args.out / "align.json")
+    (args.out / "words.json").write_text(json.dumps(heard, ensure_ascii=False))
+    for start, shift in table:
+        print(f"from {start:.1f}s of aired speech: +{shift}s", file=sys.stderr)
+
+
+def build(args):
+    from videocut import preview, timeline
+    placement = json.loads(args.placement.read_text())
+    audio = folder("MP3_DIR") / f"{args.episode}.mp3"
+    background, media = folder("VIDEO_BACKGROUND"), folder("VIDEO_MEDIA_DIR")
+    xml, mp4 = args.out / f"{args.name}.fcpxml", args.out / f"{args.name}.mp4"
+    if xml.exists() or mp4.exists():
+        sys.exit(f"{args.name} already exists in {args.out}; choose another --name")
+    xml.write_text(timeline.render(args.name, placement, audio, background, media))
+    with tempfile.TemporaryDirectory() as work:
+        preview.render(placement, audio, background, media, mp4, Path(work))
+    print(xml, mp4, sep="\n")
+
+
+def compare(args):
+    from videocut import compare as c
+    exported = args.exported / "Info.fcpxml" if args.exported.is_dir() else args.exported
+    say = lambda i: f'{i["start"]:.1f}-{i["end"]:.1f} {i.get("text") or i["file"]}' + (
+        f' @{i["src"]:.1f}' if i.get("src") is not None else "")
+    for kind, r in c.compare(json.loads(args.placement.read_text()), c.load(exported)).items():
+        print(f'{kind}: both {len(r["both"])}, only ours {len(r["mine"])}, only theirs {len(r["theirs"])}')
+        for a, b in r["both"]:
+            print("  =", say(a), "|", say(b))
+        for mark, items in (("+", r["mine"]), ("-", r["theirs"])):
+            for i in items:
+                print(" ", mark, say(i))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(required=True)
+    p = sub.add_parser("words")
+    p.add_argument("episode")
+    p.add_argument("--out", type=Path, required=True)
+    p.set_defaults(run=words)
+    p = sub.add_parser("build")
+    p.add_argument("episode")
+    p.add_argument("placement", type=Path)
+    p.add_argument("--name", required=True, help="name of the files, the event and the project")
+    p.add_argument("--out", type=Path, required=True)
+    p.set_defaults(run=build)
+    p = sub.add_parser("compare")
+    p.add_argument("placement", type=Path)
+    p.add_argument("exported", type=Path)
+    p.set_defaults(run=compare)
+    args = parser.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()
