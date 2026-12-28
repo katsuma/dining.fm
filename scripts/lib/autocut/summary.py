@@ -13,6 +13,7 @@ from . import judge
 CHUNK, CONTEXT = 5000, 6     # characters of transcript per question; lines of context around it
 MAX_FROM = 60                # longer replacements are rewrites, not corrections
 SUMMARY_LENGTH = (300, 1500)
+THEMES = 6                   # keywords that are not names; more of them blur the search for related episodes
 
 INTRO = """\
 katsuma(男性)とdaikoku(女性)の2人が話す日本語ポッドキャスト「dining.fm」のエピソードの文字起こしです。
@@ -75,17 +76,24 @@ TOPICS = INTRO + """
 """
 
 KEYWORDS = INTRO + """
-ベクトル検索(関連エピソード検索)に使うキーワードを抽出してください。
+関連エピソードのベクトル検索に使うキーワードを抽出してください。ほかの回と見分ける手がかりになる語だけが役に立ちます。
 
-- main: メインテーマを表す名詞・固有名詞を3〜6個。例: 平場の月、伊川遥、50代、孤独、ヒューマンドラマ
-- sub: サブトピックの名詞・固有名詞。例: 金沢、芝舟小出、セドリックグロレ
-- 含めるもの: 作品名・ブランド名・人名・店名・地名・商品名・技術用語など固有名詞
-- 除外するもの: 「dining.fm」「ポッドキャスト」「katsuma」「daikoku」などの番組固有ワード、「話しました」「紹介」などの動詞・形式語、認識が崩れていて確かでない名前
+- main: この回の中心になった話題を表す語を3〜6個。固有名詞を優先し、固有名詞で表せない話題だけを具体的な語にする。例: 平場の月、伊川遥、50代の孤独
+- names: そのほかに話に出た固有名詞(作品・登場人物・ブランド・商品・人・店・施設・地名・催し)を、比較や例えに出ただけのものも含めて漏らさず挙げる。例: 金沢、芝舟小出、セドリックグロレ
+- themes: 固有名詞では表せない、この回ならではの具体的な話題を{themes}個まで。具体的な料理・菓子・品物・技術・出来事など。なければ空でよい。例: 栗きんとん、金継ぎ、親の介護
+
+一般的な語は、main にも themes にも入れない:
+- 分野や種類の名前。例: ファッション、映画、音楽、スイーツ、レストラン、買い物、旅行、ジャケット
+- 作品や店の話なら必ず出てくる語。例: あらすじ、続編、キャスト、新作、限定、行列、価格
+- その語だけを見て、この回の話題が思い浮かばない語
+
+固有名詞は1つずつ、正式な表記で挙げる。「dining.fm」「ポッドキャスト」「katsuma」「daikoku」などの番組固有の語、「話しました」「紹介」などの動詞・形式語、お便りの送り主の名前、認識が崩れていて確かでない名前は除く。
 
 {lines}
 """
 
-_SHOW = re.compile(r"dining\.?fm|ポッドキャスト|podcast|katsuma|daikoku", re.I)
+# Words of the show itself. Names that merely contain "podcast", such as an event, are kept.
+_SHOW = re.compile(r"dining\.?fm|katsuma|daikoku|^(?:ポッドキャスト|podcast)$", re.I)
 
 
 def _object(**properties):
@@ -135,11 +143,11 @@ def apply(turns, replacements):
     return out, used
 
 
-def embedding_text(main, sub):
-    """The main theme three times, then every other keyword once."""
+def embedding_text(main, names, themes):
+    """The main theme three times, then every other keyword once. Names are never dropped; themes are limited."""
     clean = lambda words: list(dict.fromkeys(w.strip() for w in words if w.strip() and not _SHOW.search(w)))
     main = clean(main)
-    return " ".join(main * 3 + [w for w in clean(sub) if w not in main])
+    return " ".join(main * 3 + [w for w in clean(names + themes[:THEMES]) if w not in main])
 
 
 def _summary(answer):
@@ -157,7 +165,7 @@ def _topics(answer):
 
 
 def _keywords(answer):
-    text = embedding_text(answer["main"], answer["sub"])
+    text = embedding_text(answer["main"], answer["names"], answer["themes"])
     if not text:
         raise RuntimeError("no keywords")
     return text
@@ -166,7 +174,7 @@ def _keywords(answer):
 FIELDS = {
     "summary": (SUMMARY, _object(summary=_TEXT), _summary),
     "topics": (TOPICS, _object(topics=_LIST), _topics),
-    "embedding_text": (KEYWORDS, _object(main=_LIST, sub=_LIST), _keywords),
+    "embedding_text": (KEYWORDS, _object(main=_LIST, names=_LIST, themes=_LIST), _keywords),
 }
 
 
@@ -209,7 +217,7 @@ def run(turns, names, description, terms, cache_dir, model, log=lambda message: 
     with ThreadPoolExecutor(4) as pool:
         corrected, used = apply(turns, [r for part in pool.map(fix, chunks(turns)) for r in part])
         text = render(corrected, names)
-        jobs = {k: pool.submit(attempt, k, prompt.format(lines=text, **given), schema, read, [] if k == "topics" else None)
+        jobs = {k: pool.submit(attempt, k, prompt.format(lines=text, themes=THEMES, **given), schema, read, [] if k == "topics" else None)
                 for k, (prompt, schema, read) in FIELDS.items()}
         fields = {k: job.result() for k, job in jobs.items()}
     return fields, corrected, used, errors

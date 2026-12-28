@@ -6,12 +6,32 @@ require 'json'
 require 'logger'
 require 'base64'
 require 'open3'
+require 'optparse'
+require_relative 'lib/summary_method'
 
 Dotenv.load
 logger = Logger.new($stdout)
 
-LOCAL = ARGV.include?('--local')
-GEMINI_API_KEY = LOCAL ? nil : ENV.fetch('GEMINI_API_KEY')
+options = {}
+parser = OptionParser.new do |o|
+  o.banner = "Usage: #{$0} <episode_number> [options]   e.g. #{$0} 170"
+  o.separator "Works from the raw tracks if the episode has a recording, and with Gemini if it has none."
+  o.on('--dry-run', 'do not update the database')
+  o.on('--local', 'transcribe the raw tracks on this Mac and summarise with Claude')
+  o.on('--gemini', 'upload the published mp3 to Gemini, even if there is a recording')
+  o.on('--take N', Integer, 'raw tracks to use when the recording has several takes')
+end
+begin
+  parser.parse!(into: options)
+rescue OptionParser::ParseError => e
+  abort "#{e.message}\n#{parser}"
+end
+episode_number = ARGV[0].to_i
+abort parser.to_s unless ARGV.size == 1 && episode_number > 0
+abort 'Choose one of --local and --gemini' if options[:local] && options[:gemini]
+dry_run = options[:'dry-run']
+
+GEMINI_API_KEY = ENV['GEMINI_API_KEY']
 MP3_DIR = ENV.fetch('MP3_DIR')
 OUT_DIR = ENV.fetch('OUT_DIR')
 MODEL = 'gemini-2.5-flash'.freeze
@@ -91,7 +111,7 @@ def description_from_feed(episode_number)
 end
 
 # Transcribe locally from the raw tracks and summarise with Claude. Returns the parsed result.
-def rebuild_locally(episode_number, logger)
+def rebuild_locally(episode_number, take, logger)
   description = description_from_feed(episode_number)
   if description.empty?
     logger.error "Episode #{episode_number} is not in the feed, or has no description"
@@ -101,12 +121,11 @@ def rebuild_locally(episode_number, logger)
 
   output_json = "#{OUT_DIR}/#{episode_number}_local.json"
   command = ["#{__dir__}/lib/local-summary", episode_number.to_s, '--out', output_json]
-  take = ARGV.index('--take')
-  command += ['--take', ARGV[take + 1].to_s] if take
+  command += ['--take', take.to_s] if take
   input = { description: description, known_terms: KNOWN_TERMS }.to_json
   _, status = Open3.capture2(*command, stdin_data: input)
   unless status.success?
-    logger.error "Local summary failed"
+    logger.error "Local summary failed. No audio was sent anywhere; --gemini would upload the published mp3 instead"
     exit 1
   end
 
@@ -118,18 +137,9 @@ def rebuild_locally(episode_number, logger)
   logger.info "--- Summary ---"
   logger.info result['summary'] || '(nil)'
   logger.info "Full result saved to #{output_json}"
+  result['warnings'].each { |message| logger.warn message }
   result
 end
-
-episode_number = ARGV[0]&.to_i
-unless episode_number && episode_number > 0
-  puts "Usage: #{$0} <episode_number> [--dry-run] [--local [--take N]]"
-  puts "  e.g. #{$0} 170"
-  puts "  --local  transcribe the raw tracks on this Mac and summarise with Claude instead of Gemini"
-  exit 1
-end
-
-dry_run = ARGV.include?('--dry-run')
 
 mp3_path = "#{MP3_DIR}/#{episode_number}.mp3"
 unless File.exist?(mp3_path)
@@ -137,9 +147,18 @@ unless File.exist?(mp3_path)
   exit 1
 end
 
-if LOCAL
-  ENV.fetch('AUTOCUT_DIR')
-  result = rebuild_locally(episode_number, logger)
+begin
+  method = SummaryMethod.choose(
+    project: "#{MP3_DIR}/#{episode_number}.logicx", take: options[:take],
+    requested: %i[local gemini].find { |name| options[name] })
+rescue SummaryMethod::Unusable => e
+  logger.error e.message
+  exit 1
+end
+logger.info "Method: #{method.name}, because #{method.reason}"
+
+if method.name == :local
+  result = rebuild_locally(episode_number, options[:take], logger)
   if dry_run
     logger.info "[DRY RUN] Skipping DB update"
   elsif result['summary']

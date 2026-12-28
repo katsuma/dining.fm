@@ -224,6 +224,52 @@ def test_alignment_works_with_a_dead_microphone(monkeypatch, silent):
     assert [(c["start"], c["end"]) for c in got["cuts"]] == [pytest.approx((20, 23), abs=0.1)]
 
 
+@pytest.mark.parametrize("short", [0, 1])
+def test_nothing_is_lost_when_one_track_ends_earlier(monkeypatch, short):
+    tracks = [noise(k) for k in (0, 1)]
+    ends = 25 * truth.RATE
+    tracks[short][ends:] = 0
+    aired_audio = sum(tracks)
+    tracks[short] = tracks[short][:ends]
+    assert len(transcript.mix(tracks)) == 45 * truth.RATE
+    got = published(monkeypatch, *tracks, aired=aired_audio)
+    assert got["range"] == pytest.approx([5, 40], abs=0.1) and len(got["cuts"]) == 1
+
+
+def test_what_is_not_in_the_raw_tracks_is_reported_in_episode_time(monkeypatch):
+    tracks = [noise(k) for k in (0, 1)]
+    aired_audio = sum(tracks)
+    aired_audio[15 * truth.RATE: 20 * truth.RATE] = noise(7)[:5 * truth.RATE]
+    got = published(monkeypatch, *tracks, aired=aired_audio)
+    assert got["unmatched"] == [pytest.approx([10, 15], abs=0.3)]
+
+
+def test_material_moved_too_far_back_is_reported(monkeypatch):
+    """A known limit of the alignment: the words are lost, but not silently."""
+    tracks = [np.concatenate([noise(k), noise(k + 10), noise(k + 20), noise(k + 30)]) for k in (0, 1)]
+    got = published(monkeypatch, *tracks, aired=sum(tracks), spans=[(40, 150), (5, 35)])
+    assert got["unmatched"] == [pytest.approx([110, 140], abs=0.5)]
+    assert aired.missing([*got["unmatched"], [150, 160]], 400)  # not taken for the theme or the closing music
+
+
+THEME, END = [64.7, 91.0], [2551.3, 2558.2]
+
+
+@pytest.mark.parametrize("unmatched, expected", [
+    ([THEME, [900, 903.4], END], []),                            # an ordinary episode
+    ([THEME, [900, 912], END], [[900, 912]]),
+    ([[60, 100], END], [[60, 100]]),                             # too long for the theme
+    ([THEME, [2500, 2560]], [[2500, 2560]]),                     # too long for the closing music
+    ([THEME, [2000, 2026], END], [[2000, 2026]])])               # as long as the theme, but another one
+def test_only_unusual_gaps_are_reported(unmatched, expected):
+    assert aired.missing(unmatched, 2560) == expected
+
+
+def test_many_short_gaps_are_reported_together():
+    short = [[t, t + 4.0] for t in range(100, 2500, 50)]
+    assert aired.missing(short, 2560) == short
+
+
 @pytest.mark.parametrize("spans", [
     [(5, 20), (23, 40)],             # a cut
     [(24, 40), (5, 20)],             # reordered

@@ -14,11 +14,11 @@ PROMPT = "えーと、あのー、なんか、そのー、うーん、えっと�
 
 def mix(tracks):
     """Sum of the tracks at similar loudness; a silent one adds nothing."""
-    total = None
+    scaled = []
     for x in tracks:
         size = np.abs(x)
-        x = x / (np.percentile(size, 99) or size.max() or 1)
-        total = x if total is None else total[: len(x)] + x[: len(total)]
+        scaled.append(x / (np.percentile(size, 99) or size.max() or 1))
+    total = sum(audio.same_length(scaled))
     return (total / (np.abs(total).max() or 1)).astype(np.float32)
 
 
