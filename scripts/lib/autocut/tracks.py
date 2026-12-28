@@ -12,9 +12,11 @@ def find_tracks(project, take):
     takes = [{int(m[1]): p for p in folder.glob(f"{s} #*.aif")
               if (m := re.fullmatch(rf"{s} #(\d+)\.aif", p.name))} for s in SPEAKERS]
     common = sorted(set(takes[0]) & set(takes[1]))
+    if not common:
+        sys.exit(f"No raw tracks '{SPEAKERS[0]} #NN.aif' and '{SPEAKERS[1]} #NN.aif' in {folder}")
     if take is None and len(common) != 1:
-        sys.exit(f"Found takes {common or 'none'} in {folder}; choose one with --take N")
+        sys.exit(f"Found takes {common} in {folder}; choose one with --take N")
     take = common[0] if take is None else take
     if take not in common:
-        sys.exit(f"No take {take} in {folder}; found {common or 'none'}")
+        sys.exit(f"No take {take} in {folder}; found {common}")
     return [takes[0][take], takes[1][take]], take

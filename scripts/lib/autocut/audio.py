@@ -32,6 +32,12 @@ def load(path, rate):
     return np.frombuffer(raw, dtype=np.float32)
 
 
+def same_length(tracks, fill=0.0):
+    """Extend the shorter tracks at the end, so that nothing on the longest one is lost."""
+    size = max(map(len, tracks))
+    return [np.pad(x, (0, size - len(x)), constant_values=fill) for x in tracks]
+
+
 def envelope(x, rate):
     """RMS level in dB, one value per HOP."""
     n = int(rate * HOP)

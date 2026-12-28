@@ -70,7 +70,17 @@ def test_chunks_cover_every_line_once():
 
 
 def test_embedding_text_repeats_the_main_theme():
-    assert summary.embedding_text(["A", "B", "dining.fm"], ["C", "A", "C"]) == "A B A B A B C"
+    assert summary.embedding_text(["A", "B", "dining.fm"], ["C", "A", "C"], ["D"]) == "A B A B A B C D"
+
+
+def test_embedding_text_keeps_every_name_but_only_a_few_themes():
+    names, themes = [f"N{i}" for i in range(50)], [f"T{i}" for i in range(20)]
+    assert summary.embedding_text(["A"], names, themes).split() == ["A"] * 3 + names + themes[:summary.THEMES]
+
+
+def test_words_of_the_show_are_dropped_but_not_names_that_contain_them():
+    names = ["ポッドキャスト", "Podcast", "dining.fm", "katsuma", "ポッドキャストウィークエンド"]
+    assert summary.embedding_text(["A"], names, []) == "A A A ポッドキャストウィークエンド"
 
 
 def test_one_failure_does_not_cost_the_other_fields(monkeypatch, tmp_path):
@@ -79,7 +89,7 @@ def test_one_failure_does_not_cost_the_other_fields(monkeypatch, tmp_path):
         if wanted == ["replacements"]:
             raise RuntimeError("broken")
         return read({"summary": "短い"} if wanted == ["summary"] else {"topics": ["T"]} if wanted == ["topics"]
-                    else {"main": ["M"], "sub": []})
+                    else {"main": ["M"], "names": [], "themes": []})
     monkeypatch.setattr(judge, "ask", ask)
     fields, turns, used, errors = summary.run([turn("本文")], NAMES, "説明", "用語", tmp_path, "m")
     assert fields == {"summary": None, "topics": ["T"], "embedding_text": "M M M"}
@@ -99,7 +109,7 @@ class Claude:
         self.asked.append(wanted[0])
         answer = {"summary": self.summaries.pop(0)} if wanted == ["summary"] else \
             {"replacements": self.fixes.pop(0) if wanted == ["replacements"] and self.fixes else [],
-             "topics": ["T"], "main": ["M"], "sub": []}
+             "topics": ["T"], "main": ["M"], "names": [], "themes": []}
         return subprocess.CompletedProcess(command, 0, json.dumps({"structured_output": {k: answer[k] for k in wanted}}), "")
 
 

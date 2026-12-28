@@ -78,13 +78,15 @@ def _fit(mix, a, b, offset, t0, t1):
 
 
 def recover(mix_path, track_paths, cache_file=None):
-    """Return {range, cuts, pieces}: the raw span the episode covers, what was removed from it,
-    and the raw spans [start, end] that were aired, in the order of the episode."""
+    """Return {range, cuts, pieces, unmatched, length}: the raw span the episode covers, what was removed from it,
+    the raw spans [start, end] that were aired, in the order of the episode, and the spans of the
+    episode itself, `length` seconds long, that were found nowhere in the raw tracks."""
     if cache_file and cache_file.exists():
         if audio.is_cached(cache_file, (mix_path, *track_paths)):
             return json.loads(cache_file.read_text())
 
-    mix, a, b = (_bandpass(audio.load(p, RATE)) for p in (mix_path, *track_paths))
+    a, b = map(_bandpass, audio.same_length([audio.load(p, RATE) for p in track_paths]))
+    mix = _bandpass(audio.load(mix_path, RATE))
     raws = (a, b)
     energies = [np.concatenate([[0], np.cumsum(x ** 2)]) for x in raws]
 
@@ -144,11 +146,13 @@ def recover(mix_path, track_paths, cache_file=None):
     for t in range(hops - 1, 0, -1):
         path[t - 1] = back[path[t], t]
 
-    runs = []
+    runs, unmatched = [], []
     edges = np.flatnonzero(np.diff(path)) + 1
     for i, j in zip(np.r_[0, edges], np.r_[edges, hops]):
         if path[i] < len(states):
             runs.append((i, j, path[i]))
+        else:
+            unmatched.append([round(float(t * HOP), 3) for t in (i, j)])
     cuts = []
     pieces = [[t * HOP + states[p]["off"] / RATE for t in (i, j)] for i, j, p in runs]
     for k, ((i0, i1, p), (j0, j1, q)) in enumerate(zip(runs, runs[1:])):
@@ -174,7 +178,8 @@ def recover(mix_path, track_paths, cache_file=None):
     first, last = runs[aired[0]], runs[aired[-1]]
     result = {"range": [round(first[0] * HOP + states[first[2]]["off"] / RATE, 3),
                         round(last[1] * HOP + states[last[2]]["off"] / RATE, 3)],
-              "cuts": cuts, "pieces": [[round(x, 3) for x in piece] for piece in pieces]}
+              "cuts": cuts, "pieces": [[round(x, 3) for x in piece] for piece in pieces],
+              "unmatched": unmatched, "length": round(hops * HOP, 3)}
     if cache_file:
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps(result))
