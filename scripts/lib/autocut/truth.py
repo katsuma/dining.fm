@@ -16,6 +16,7 @@ BAND = (200, 1200)
 HOP_SAMPLES = 110    # about 20 ms
 HOP = HOP_SAMPLES / RATE
 WIN = 0.10
+WIDTH, STEP = 3.0, 5.0  # seconds; windows of the coarse scan
 SWITCH = 2.5         # Viterbi cost of changing offset, in units of perfect-match hops
 UNKNOWN = 0.35       # match level below which "no idea" wins
 
@@ -77,7 +78,8 @@ def _fit(mix, a, b, offset, t0, t1):
 
 
 def recover(mix_path, track_paths, cache_file=None):
-    """Return {range, cuts}: the raw span the episode covers, and what was removed from it."""
+    """Return {range, cuts, pieces}: the raw span the episode covers, what was removed from it,
+    and the raw spans [start, end] that were aired, in the order of the episode."""
     if cache_file and cache_file.exists():
         if audio.is_cached(cache_file, (mix_path, *track_paths)):
             return json.loads(cache_file.read_text())
@@ -94,7 +96,7 @@ def recover(mix_path, track_paths, cache_file=None):
 
     # Coarse offsets, then a dense search around them.
     slack = max(0, len(a) - len(mix)) + 60 * RATE
-    st, off, sc = scan(3.0, 5.0, lambda s: (s - 60 * RATE, s + slack))
+    st, off, sc = scan(WIDTH, STEP, lambda s: (s - 60 * RATE, s + slack))
     good = sc > 0.55
     if not good.any():
         raise RuntimeError("the published episode does not match the raw tracks anywhere")
@@ -125,8 +127,9 @@ def recover(mix_path, track_paths, cache_file=None):
     score = np.full((len(states) + 1, hops), -1.0)
     score[-1] = UNKNOWN
     for i, q in enumerate(states):
-        t0 = max(0, int((q["t0"] - 2) / HOP))
-        t1 = min(hops, int((q["t1"] + 3) / HOP))
+        # Around a long jump only the coarse scan finds the offset, up to a step and a width away.
+        t0 = max(0, int((q["t0"] - STEP) / HOP))
+        t1 = min(hops, int((q["t1"] + STEP + WIDTH) / HOP))
         score[i, t0:t1] = _fit(mix, a, b, int(q["off"]), t0, t1)
 
     cost = np.zeros(len(score))
@@ -147,9 +150,12 @@ def recover(mix_path, track_paths, cache_file=None):
         if path[i] < len(states):
             runs.append((i, j, path[i]))
     cuts = []
-    for (i0, i1, p), (j0, j1, q) in zip(runs, runs[1:]):
+    pieces = [[t * HOP + states[p]["off"] / RATE for t in (i, j)] for i, j, p in runs]
+    for k, ((i0, i1, p), (j0, j1, q)) in enumerate(zip(runs, runs[1:])):
         op, oq = states[p]["off"] / RATE, states[q]["off"] / RATE
         if oq - op < 0.03:
+            if op - oq < 0.03:  # nothing happened here, it was just too quiet to tell
+                pieces[k][1] = pieces[k + 1][0] = (i1 + j0) / 2 * HOP + op
             continue
         # Between the two runs nothing matched well: split where the evidence is best.
         x, y = max(i0, i1 - 5), min(j1, j0 + 5)
@@ -159,6 +165,7 @@ def recover(mix_path, track_paths, cache_file=None):
         conf = min(np.maximum(score[p, before], 0).mean() if split > i0 else 0,
                    np.maximum(score[q, after], 0).mean() if split < j1 else 0)
         at = split * HOP
+        pieces[k][1], pieces[k + 1][0] = at + op, at + oq
         cuts.append({"start": round(at + op, 3), "end": round(at + oq, 3), "mix": round(at, 3),
                      "conf": round(float(conf), 3), "unmatched": round((j0 - i1) * HOP, 2)})
     aired = [i for i, r in enumerate(runs) if (r[1] - r[0]) * HOP > 1]
@@ -167,7 +174,7 @@ def recover(mix_path, track_paths, cache_file=None):
     first, last = runs[aired[0]], runs[aired[-1]]
     result = {"range": [round(first[0] * HOP + states[first[2]]["off"] / RATE, 3),
                         round(last[1] * HOP + states[last[2]]["off"] / RATE, 3)],
-              "cuts": cuts}
+              "cuts": cuts, "pieces": [[round(x, 3) for x in piece] for piece in pieces]}
     if cache_file:
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps(result))

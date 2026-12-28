@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
 
-from autocut import audio, evaluate, fcpxml, judge, kana, opening, plan, transcript, truth, units  # noqa: E402
+from autocut import aired, audio, evaluate, fcpxml, judge, kana, opening, plan, transcript, truth, units  # noqa: E402
 
 
 def levels(*spans, seconds=10.0, speaker=0):
@@ -202,10 +202,10 @@ def test_a_failed_claude_call_is_a_runtime_error(monkeypatch, tmp_path, outcome)
         judge.ask("prompt", {}, "m", tmp_path)
 
 
-def published(monkeypatch, one, two, aired):
-    """Align an episode that keeps 5-20s and 23-40s of `aired`."""
+def published(monkeypatch, one, two, aired, spans=((5, 20), (23, 40))):
+    """Align an episode made of these spans (seconds) of `aired`."""
     at = lambda s: int(s * truth.RATE)
-    files = {"mix": np.r_[aired[at(5):at(20)], aired[at(23):at(40)]], "one": one, "two": two}
+    files = {"mix": np.concatenate([aired[at(a):at(b)] for a, b in spans]), "one": one, "two": two}
     monkeypatch.setattr(audio, "load", lambda name, rate: files[name])
     return truth.recover("mix", ("one", "two"))
 
@@ -222,6 +222,18 @@ def test_alignment_works_with_a_dead_microphone(monkeypatch, silent):
     got = published(monkeypatch, *tracks, aired=sum(tracks))
     assert got["range"] == pytest.approx([5, 40], abs=0.1)
     assert [(c["start"], c["end"]) for c in got["cuts"]] == [pytest.approx((20, 23), abs=0.1)]
+
+
+@pytest.mark.parametrize("spans", [
+    [(5, 20), (23, 40)],             # a cut
+    [(24, 40), (5, 20)],             # reordered
+    [(5, 20), (10, 25), (28, 40)]])  # 10-20s is heard twice
+def test_alignment_recovers_what_was_aired_in_the_order_of_the_episode(monkeypatch, spans):
+    tracks = [noise(k) for k in (0, 1)]
+    pieces = published(monkeypatch, *tracks, aired=sum(tracks), spans=spans)["pieces"]
+    assert pieces == [pytest.approx(span, abs=0.1) for span in spans]
+    words = [{"start": s + 0.2, "end": s + 0.8, "text": str(s)} for s in range(45)]
+    assert [w["text"] for w in aired.select(words, pieces)] == [str(s) for a, b in spans for s in range(a, b)]
 
 
 def test_alignment_says_so_when_nothing_matches(monkeypatch):

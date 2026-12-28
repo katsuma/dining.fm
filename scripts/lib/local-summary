@@ -1,0 +1,82 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11,<3.14"
+# dependencies = [
+#   "mlx-whisper==0.4.3",
+#   "numpy>=2",
+# ]
+# ///
+"""Transcribe and summarise a published episode without sending its audio anywhere.
+
+Called by `scripts/rebuild-summary <episode> --local`, which passes
+{"description": ..., "known_terms": ...} on stdin. Writes the JSON result to --out.
+Audio is only read; caches go to $AUTOCUT_DIR, shared with scripts/autocut.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+
+from autocut import aired, audio, summary, transcript, truth, units  # noqa: E402
+from autocut.tracks import find_tracks  # noqa: E402
+
+NAMES = ("katsuma", "daikoku")  # in the order of tracks.SPEAKERS
+LEVEL_RATE = 16000
+
+
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("episode")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--take", type=int, help="NN of '<speaker> #NN.aif' when there are several")
+    parser.add_argument("--model", default="opus", help="Claude model (default: %(default)s)")
+    args = parser.parse_args()
+    given = json.load(sys.stdin)
+
+    source, work = (Path(os.environ[k]).expanduser().resolve() for k in ("MP3_DIR", "AUTOCUT_DIR"))
+    paths, take = find_tracks(source / f"{args.episode}.logicx", args.take)
+    cache = work / "cache" / (args.episode if take == 1 else f"{args.episode}-take{take}")
+    seconds = {}
+
+    def timed(name, job, *rest):
+        start = time.monotonic()
+        result = job(*rest)
+        seconds[name] = round(time.monotonic() - start, 1)
+        log(f"{name}: {seconds[name]}s")
+        return result
+
+    measure = lambda path: audio.envelope(audio.load(path, LEVEL_RATE), LEVEL_RATE)
+    words = timed("transcribe", transcript.transcribe, paths, cache / "words.json")
+    with ThreadPoolExecutor(2) as pool:
+        levels = timed("levels", lambda: units.relative_pair(list(pool.map(measure, paths))))
+    # Not cached: the mp3 may have been exported again since.
+    pieces = timed("align", truth.recover, source / f"{args.episode}.mp3", paths)["pieces"]
+    heard = aired.select(words, pieces)
+    if not heard:
+        sys.exit("None of the transcript is in the published episode; is this the right take?")
+    turns = aired.turns(heard, aired.speakers(heard, levels))
+
+    fields, turns, used, errors = timed(
+        "claude", summary.run, turns, NAMES, given["description"], given["known_terms"],
+        cache / "claude", args.model, log)
+    lines = [(NAMES[t["who"]], aired.tidy(t["text"])) for t in turns]
+    result = fields | {
+        "transcript": "\n".join(f"{name}: {text}" for name, text in lines if text),
+        "corrections": used, "errors": errors, "seconds": seconds}
+    args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    log(f"{len(heard)} of {len(words)} words aired, {len(lines)} turns, {len(used)} corrections")
+
+
+if __name__ == "__main__":
+    main()
