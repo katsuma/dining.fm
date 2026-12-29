@@ -58,3 +58,12 @@ body {
     @apply bg-yellow-light text-foreground;
   }
 }
+
+/*
+ * The LCP element on most pages. It is embedded in the CSS so that it is painted
+ * together with the first render: when it arrives later, LCP moves back with it.
+ */
+.header-background {
+  background-image: url("./assets/background-header.webp?inline");
+  background-size: 100% auto;
+}
