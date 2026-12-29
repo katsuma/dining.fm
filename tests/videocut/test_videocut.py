@@ -315,6 +315,20 @@ def test_the_length_of_the_file_is_used_if_the_stream_has_none():
     bare = {k: v for k, v in stream().items() if k != "nb_frames"}
     assert timeline.frame_count(bare, 10.01) == 300
     assert timeline.frame_count(bare | {"duration": "5.005"}, 10.01) == 150
+    assert timeline.frame_count(bare, 2.002) == 60
+    assert timeline.frame_count(bare | {"duration": "1.001"}, 10.01) == 30
+
+
+def test_a_video_without_stream_length_still_renders(monkeypatch, tmp_path):
+    sound = {"codec_type": "audio", "channels": 2, "sample_rate": "48000"}
+    bare = {k: v for k, v in stream().items() if k != "nb_frames"}
+    monkeypatch.setattr(timeline, "probe", lambda p: ({"video": bare, "audio": sound}, 2.002))
+    monkeypatch.setattr(timeline, "image_size", lambda p: (1600, 900))
+    placement = {"end": 2.0, "chapters": [], "captions": [],
+                 "media": [{"start": 0, "end": 2, "file": "a.mp4", "src": 0}]}
+    root = ET.fromstring(re.sub("<!DOCTYPE.*?>", "", timeline.render("N", placement, "e.mp3", "bg.png", tmp_path)))
+    asset = next(a for a in root.iter("asset") if a.get("name") == "a")
+    assert Fraction(asset.get("duration").rstrip("s")) == Fraction(60 * 1001, 30000)
 
 
 def test_a_shot_stays_inside_its_usable_part():
