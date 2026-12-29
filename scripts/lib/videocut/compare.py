@@ -49,7 +49,7 @@ def _stem(name):
 
 def _letters(text):
     text = re.sub(r"\W", "", text).replace("㎡", "平米").lower()
-    return {text[i:i + 2] for i in range(len(text) - 1)}
+    return {text[i:i + 2] for i in range(len(text) - 1)} or {text}
 
 
 def compare(placement, truth):

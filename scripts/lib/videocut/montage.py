@@ -40,10 +40,10 @@ SCHEMA["required"] = ["shots", "others"]
 MORE = 12
 LONGEST = 6.0  # seconds a shot may last when there are few of them
 
-# What an arrangement costs. The order matters: variety comes before Claude's preferences.
-EMPTY, NEXT_TO, AGAIN_PLACE, AGAIN_KIND = 1000.0, 40.0, 12.0, 10.0
+# What an arrangement costs. The order matters: variety comes before how dull a scene is and what Claude prefers.
+EMPTY, NEXT_TO, AGAIN_PLACE, AGAIN_KIND = 10000.0, 120.0, 36.0, 30.0
 DULL = {"screen": 15.0, "other": 4.0}
-UNASKED, MOVED, IN_BODY, STILL = 3.0, 1.0, 2.0, 1.0
+UNASKED, MOVED, IN_BODY, SEEN, STILL = 3.0, 1.0, 2.0, 5.0, 1.0
 
 
 def theme_fixed(wishes, slots, fill, problems):
@@ -87,16 +87,33 @@ def theme_fixed(wishes, slots, fill, problems):
     return good
 
 
-def _merge(slots, count):
-    """Join neighbouring slots, the shortest first, until there are no more than `count`."""
+def _room(item):
+    """The longest shot an item can give."""
+    return max((b - a for a, b in item.get("whole", item["usable"])), default=0.0) if item["video"] else float("inf")
+
+
+def _covered(slots, rooms):
+    """Seconds that can be filled if every item is used once."""
+    rooms, total = sorted(rooms), 0.0
+    for length in sorted((b - a for a, b in slots), reverse=True):
+        k = next((k for k, r in enumerate(rooms) if r >= length - 1e-6), None)
+        if k is not None:
+            rooms.pop(k)
+            total += length
+    return total
+
+
+def _merge(slots, rooms):
+    """Join neighbouring slots, the shortest first, until there is an item for each, but never beyond what the items can fill."""
     slots = list(slots)
-    while len(slots) > max(count, 1):
-        pairs = [(b[1] - a[0], k) for k, (a, b) in enumerate(zip(slots, slots[1:]))
-                 if abs(a[1] - b[0]) < 0.05 and b[1] - a[0] <= LONGEST]
-        if not pairs:
+    while len(slots) > max(len(rooms), 1):
+        now = _covered(slots, rooms)
+        joined = [(b[1] - a[0], slots[:k] + [(a[0], b[1])] + slots[k + 2:]) for k, (a, b) in enumerate(zip(slots, slots[1:]))
+                  if abs(a[1] - b[0]) < 0.05 and b[1] - a[0] <= LONGEST]
+        joined = [j for j in joined if _covered(j[1], rooms) >= now - 1e-6]
+        if not joined:
             break
-        _, k = min(pairs)
-        slots[k:k + 2] = [(slots[k][0], slots[k + 1][1])]
+        slots = min(joined)[1]
     return slots
 
 
@@ -118,10 +135,14 @@ def arrange(slots, fixed, items, proposed, body):
             if i["file"] in taken or i["faces"] == "others_large":
                 continue
             rank, slot, src, why = proposed.get(i["file"], (None, None, None, "ほかと場面が重ならない"))
-            at = within(i, src if src is not None else i["usable"][0][0] if i["usable"] else 0.0, slots[k][1] - slots[k][0])
+            src = src if src is not None else i["usable"][0][0] if i["usable"] else 0.0
+            length, seen = slots[k][1] - slots[k][0], 0
+            at = within(i, src, length)
+            if at is None:  # rather show what comes again later than nothing
+                at, seen = within(i | {"usable": i.get("whole", [])}, src, length), SEEN
             if at is None:
                 continue
-            cost = DULL.get(i["kind"], 0) + (0 if i["video"] else STILL) + (IN_BODY if i["file"] in body else 0)
+            cost = seen + DULL.get(i["kind"], 0) + (0 if i["video"] else STILL) + (IN_BODY if i["file"] in body else 0)
             cost += UNASKED if rank is None and slot is None else 0 if slot == k else MOVED + 0.05 * (rank or 0)
             out[i["file"]] = cost, k, i, at, why
         return out
@@ -166,11 +187,11 @@ def _alike(a, b):
 
 
 def _unseen(item, spans):
-    """The item without the parts that are shown later, unless nothing else is left of it."""
+    """The item without the parts that are shown later, unless nothing else is left of it. `whole` keeps them all."""
     parts = [tuple(u) for u in item["usable"]]
     for a, b in spans:
         parts = [p for x, y in parts for p in ((x, min(y, a)), (max(x, b), y)) if p[1] - p[0] >= 1.4]
-    return item | {"usable": [list(p) for p in parts]} if parts else item
+    return item | {"usable": [list(p) for p in parts], "whole": item["usable"]} if parts else item
 
 
 def suggest(slots, fixed, items, body, description, model, cache_dir, problems):
@@ -181,7 +202,7 @@ def suggest(slots, fixed, items, body, description, model, cache_dir, problems):
             and (i["usable"] or not i["video"])]
     if not free or not pool:
         return []
-    free = _merge(free, len(pool))
+    free = _merge(free, [_room(i) for i in pool])
     every = sorted(free + [(f["start"], f["end"]) for f in fixed])
     scenes = {i["file"]: i for i in items}
 

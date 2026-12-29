@@ -156,6 +156,23 @@ def test_beats_of_a_click_track_are_found(monkeypatch):
         theme.analyse("x", (1.0, 29.0))
 
 
+def test_a_dull_scene_is_better_than_a_kind_that_comes_back():
+    items = [scene("s1", "street"), scene("s2", "street"), scene("v", "view"), scene("p", "screen", video=False)]
+    assert sorted(i["kind"] for i in arranged(items, SLOTS[:3])) == ["screen", "street", "view"]
+
+
+def test_footage_of_the_talk_comes_back_if_the_rest_is_too_short(monkeypatch):
+    shots, _ = suggest(monkeypatch, [scene("a", "view", usable=((0, 9),))], SLOTS[:1], body={"a": [(0, 7.5)]})
+    assert [s["file"] for s in shots] == ["a"] and shots[0]["src"] + 2 <= 9
+
+
+def test_shots_are_not_held_longer_than_the_videos_last(monkeypatch):
+    shots, _ = suggest(monkeypatch, [scene("a", "view", usable=((0, 2),))])
+    assert [s["end"] - s["start"] for s in shots] == [2]
+    shots, _ = suggest(monkeypatch, [scene("a", "view", usable=((0, 2),)), scene("b", "meal", video=False)])
+    assert sorted(s["end"] - s["start"] for s in shots)[0] == 2 and len(shots) == 2
+
+
 # The spec
 
 def said(*texts, end=100.0):
@@ -198,6 +215,10 @@ def test_a_template_can_be_read_back():
     got = spec.read(spec.template(items, "1 回"), spec.Files([i["file"] for i in items]))
     assert not got["problems"] and got["fill"] is True and set(got["memo"]) == {i["file"] for i in items}
     assert spec.template([], "1 回")
+    names = ["IMG_1.HEIC", "IMG_1.MOV", "IMG_2.HEIC"]  # a live photo has both
+    text = spec.template([scene(n, "view", video=n.endswith("MOV")) for n in names], "1 回")
+    got = spec.read(text, spec.Files(names))
+    assert not got["problems"] and set(got["memo"]) == set(names) and "\nIMG_2 = " in text
 
 
 # Placement
@@ -230,6 +251,12 @@ def test_suggestions_give_way_to_the_spec():
     got = place.around(fixed, [{"start": 8, "end": 12, "file": "b", "src": 0}, {"start": 14, "end": 20, "file": "c", "src": 1}])
     assert [(i["file"], i["start"], i["end"]) for i in got] == [("b", 8, 10), ("a", 10, 15), ("c", 15, 20)]
     assert got[-1]["src"] == 2
+
+
+def test_shots_of_the_theme_that_were_cut_or_dropped_are_told():
+    opening = [{"start": 10, "end": 16, "file": "cut"}, {"start": 16, "end": 18, "file": "gone"}, {"start": 20, "end": 22, "file": "ok"}]
+    shots = place.around([{"start": 12, "end": 14, "file": "x"}, {"start": 16, "end": 18, "file": "y"}], opening, 1)
+    assert place.changed(opening, shots) == ["cut", "gone"]
 
 
 def test_a_video_is_only_used_where_no_face_is_large(monkeypatch, tmp_path):
@@ -350,3 +377,10 @@ def test_a_video_that_is_almost_16_9_is_rendered_at_full_size(tmp_path):
     preview.render(placement, tmp_path / "a.wav", tmp_path / "bg.png", tmp_path, tmp_path / "out.mp4", tmp_path / "work")
     parts = [timeline.probe(p)[0]["video"] for p in (tmp_path / "work").glob("part*.mp4")]
     assert len(parts) == 3 and {(v["width"], v["height"]) for v in parts} == {(1280, 720)}
+
+
+def test_short_captions_can_be_compared():
+    one = {"end": 10, "media": [], "captions": [{"text": "麺", "start": 1, "end": 3}]}
+    got = compare.compare(one, one)["captions"]
+    assert len(got["both"]) == 1 and not got["mine"] and not got["theirs"]
+    assert not compare.compare(one, one | {"captions": [{"text": "茶", "start": 1, "end": 3}]})["captions"]["both"]
