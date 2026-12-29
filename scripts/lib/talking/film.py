@@ -67,8 +67,9 @@ def make(picture, mp3, track_paths, alignment, end, folder, name):
         floating = things and drift.Floating(things, art.shape[1::-1], SIZE)
     except drift.Attached:
         rest, floating = art, None
+    drifts = [[t[k] for k in ("reach", "middle", "period", "phase")] for t in (things if floating else [])]
     sources = [(Path(p).name, Path(p).stat().st_size, Path(p).stat().st_mtime_ns) for p in (mp3, *track_paths)]
-    key = hashlib.sha256(repr((VERSION, mouths.fingerprint(art), entry, sources, round(end, 3))).encode()).hexdigest()
+    key = hashlib.sha256(repr((VERSION, mouths.fingerprint(art), entry, drifts, sources, round(end, 3))).encode()).hexdigest()
     out = Path(folder) / f"{name} {key[:8]}.mp4"
     if out.exists():
         return out, bool(floating)

@@ -116,15 +116,18 @@ def scattered():
     picture = np.full((108, 192, 3), 255, np.uint8)
     picture[90:] = 0
     picture[20:26, 20:30] = (0, 128, 0)
-    picture[80:85, 100:110] = (200, 0, 0)
-    return picture, [[22, 22], [102, 82]]
+    picture[82:87, 100:110] = (200, 0, 0)
+    return picture, [[22, 22], [102, 84]]
 
 
 def test_loose_things_float_apart_and_touch_nothing():
     picture, seeds = scattered()
     rest, things = drift.lift(picture, seeds)
     assert (rest[:90] == 255).all() and (rest[90:] == picture[90:]).all()
-    assert 1.5 <= things[0]["reach"] <= 3 and things[1]["reach"] <= 2
+    assert all(5 <= 2 * t["reach"] <= 10 for t in things)
+    assert things[0]["middle"] == 0 and things[1]["middle"] < 0  # there is no room below
+    lowest = max(drift.height(things[1], n / 30) for n in range(300))
+    assert 87 + lowest <= 90 - drift.CLEAR
     assert things[0]["period"] != things[1]["period"]
     assert [t["reach"] for t in drift.lift(picture, seeds)[1]] == [t["reach"] for t in things]
     floating = drift.Floating(things, (192, 108), (384, 216))
@@ -132,11 +135,18 @@ def test_loose_things_float_apart_and_touch_nothing():
     middles = []
     for n in range(300):
         y = floating.add(base, n / 30)[:384 * 216].reshape(216, 384).astype(float)
-        assert (y[180:] == 16).all() and (y[172 + 5:180] >= 233).all()
+        assert (y[180:] == 16).all() and (y[177:180] >= 225).all()
         ink = 235 - y[20:80, 30:70]
         middles.append((ink.sum(1) @ np.arange(60)) / ink.sum())
         assert ink.sum() == pytest.approx(219 * 0.64 * 240, rel=0.03)  # it neither fades nor leaves a trace
-    assert 3 <= np.ptp(middles) / 2 <= 6 and 0 < np.abs(np.diff(middles)).max() < 0.2
+    assert 5 <= np.ptp(middles) / 2 <= 10 and 0 < np.abs(np.diff(middles)).max() < 0.6
+
+
+def test_between_two_things_there_is_only_as_much_movement_as_fits():
+    picture, seeds = scattered()
+    picture[70:76, 95:115] = 0
+    thing = drift.lift(picture, seeds)[1][1]
+    assert 2 * thing["reach"] == pytest.approx(82 - 76 + 90 - 87 - 2 * drift.CLEAR)
 
 
 @pytest.mark.parametrize("seed", [[0, 0], [50, 100], [500, 5]])  # paper, the table, outside
@@ -177,4 +187,8 @@ def test_a_film_is_silent_fits_the_sequence_and_is_used_again(monkeypatch, tmp_p
     for seed, expected in (([48, 31], True), ([0, 0], False)):  # the nose, and nothing
         known.write_text(json.dumps({mouths.fingerprint(art()): ENTRY | {"floating": [seed]}}))
         assert make(0.5)[1] == expected
+    known.write_text(json.dumps({mouths.fingerprint(art()): ENTRY | {"floating": [[48, 31]]}}))
+    slow = make(0.5)[0]
+    monkeypatch.setattr(drift, "RANGE", (1.0, 2.0))
+    assert make(0.5)[0] != slow
     assert not list(tmp_path.glob(".talking-*"))

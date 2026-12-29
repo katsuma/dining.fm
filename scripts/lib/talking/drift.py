@@ -10,9 +10,9 @@ import random
 import numpy as np
 from PIL import Image
 
-RANGE = (3.0, 6.0)   # pixels of the illustration between the highest and the lowest position
+RANGE = (5.0, 10.0)  # pixels of the illustration between the highest and the lowest position
 PERIOD = (4.0, 9.0)  # seconds
-CLEAR = 2            # pixels that stay free between a thing and whatever is above, below or beside it
+CLEAR = 3            # pixels that stay free around a thing; drawing it between two pixels reaches this far
 STEPS = 32           # positions per pixel of the video; finer than can be seen
 LARGE = 0.02         # share of the picture; anything larger is not a loose thing
 
@@ -51,13 +51,19 @@ def _spread(mask, up, down, aside=0):
 
 
 def _room(mask, others, most):
-    """How far it can go both up and down, at most `most`, without coming close to the others."""
+    """How far it can go (up, down), each at most `most`, without coming close to the others or to the edge."""
     if (_spread(mask, 0, 0, CLEAR) & others).any():
-        return 0.0
-    for far in range(1, math.ceil(most) + CLEAR + 1):
-        if (_spread(mask, far, far, CLEAR) & others).any():
-            return float(np.clip(far - 1 - CLEAR, 0, most))
-    return most
+        return 0.0, 0.0
+    ys, out = np.nonzero(mask.any(1))[0], []
+    # Drawing it needs as much again beyond the furthest position.
+    for way, edge in ((-1, ys[0]), (1, len(mask) - 1 - ys[-1])):
+        free = most = min(most, max(0.0, (edge - 8) / 2))
+        for far in range(1, math.ceil(most) + CLEAR + 1):
+            if (_spread(mask, *((far, 0) if way < 0 else (0, far)), CLEAR) & others).any():
+                free = min(most, max(0.0, far - 1.0 - CLEAR))
+                break
+        out.append(free)
+    return tuple(out)
 
 
 def _evenly(low, high, n, chance):
@@ -76,25 +82,30 @@ def lift(art, seeds):
     masks = [_piece(ink, seed) for seed in seeds]
     rest = art.copy()
     chance, n, things = random.Random(1), len(seeds), []
-    for mask, span, period, phase in zip(masks, _evenly(*RANGE, n, chance), _evenly(*PERIOD, n, chance),
-                                         _evenly(0, 1 - 1 / n, n, chance)):
+    # Where the others may come: first as far as any would go from its place, then as far as each really goes.
+    reached = [_spread(mask, *[math.ceil(RANGE[1] / 2)] * 2) for mask in masks]
+    for k, (mask, span, period, phase) in enumerate(zip(masks, _evenly(*RANGE, n, chance), _evenly(*PERIOD, n, chance),
+                                         _evenly(0, 1 - 1 / n, n, chance))):
         rest[mask] = 255
-        # The others may come as near as they ever do.
         others = ink & ~mask
-        for other in masks:
-            if other is not mask:
-                others |= _spread(other, math.ceil(RANGE[1] / 2), math.ceil(RANGE[1] / 2))
+        for other, area in enumerate(reached):
+            if other != k:
+                others |= area
+        up, down = _room(mask, others, span)
+        span = min(span, up + down)
+        middle = float(np.clip(0, span / 2 - up, down - span / 2))  # beside its place if there is no room on one side
+        reached[k] = _spread(mask, math.ceil(span / 2 - middle), math.ceil(span / 2 + middle))
         alone = np.full_like(art, 255)
         alone[mask] = art[mask]
         ys, xs = np.nonzero(mask)
-        things.append({"picture": Image.fromarray(alone), "reach": _room(mask, others, span / 2), "period": period,
+        things.append({"picture": Image.fromarray(alone), "reach": span / 2, "middle": middle, "period": period,
                        "phase": phase, "box": (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)})
     return rest, things
 
 
 def height(thing, seconds):
     """How far below its place in the illustration it is, in pixels of the illustration."""
-    return thing["reach"] * math.sin(2 * math.pi * (seconds / thing["period"] + thing["phase"]))
+    return thing["middle"] + thing["reach"] * math.sin(2 * math.pi * (seconds / thing["period"] + thing["phase"]))
 
 
 def planes(picture):
@@ -114,7 +125,7 @@ class Floating:
         self.boxes = []
         for thing in things:
             x0, y0, x1, y1 = thing["box"]
-            more = thing["reach"] + 4  # shrinking and enlarging reach a little further than the thing itself
+            more = thing["reach"] + abs(thing["middle"]) + 4  # shrinking and enlarging reach a little further than the thing itself
             low = lambda v: max(0, math.floor(v * self.scale / 2) * 2)
             high = lambda v, end: min(end, math.ceil(v * self.scale / 2) * 2)
             self.boxes.append((low(x0 - 4), low(y0 - more), high(x1 + 4, size[0]), high(y1 + more, size[1])))
