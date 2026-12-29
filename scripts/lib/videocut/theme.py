@@ -1,7 +1,7 @@
 """Find the opening theme and its bars, so that pictures can change with the music.
 
 Only the stretch where nobody speaks is analysed: the music inserted between two
-aired pieces, which `times.shifts` finds by matching the raw tracks to the mp3.
+aired pieces, which `aired.theme` finds among what is not in the raw tracks.
 """
 
 import numpy as np
@@ -13,14 +13,8 @@ HOP, WINDOW = 110, 512          # about 5 ms and 23 ms
 LEAD = 0.0075                   # an onset shows this much early in the flux (measured on clicks)
 PERIODS = np.arange(0.4, 0.8, 0.0005)  # 75-150 BPM
 REACH = 0.07                    # how far from a beat its onset is looked for
-MIN_GAP = 5.0                   # shorter inserts are not a theme
+SHOT = 2.7                      # seconds per shot when there is no beat to follow
 METER = 4
-
-
-def gap(table):
-    """(start, end) of the longest stretch without speech that was inserted, or None."""
-    spans = [(at + old, at + new) for (_, old), (at, new) in zip(table, table[1:]) if new - old > MIN_GAP]
-    return max(spans, key=lambda s: s[1] - s[0]) if spans else None
 
 
 def _spectrum(x):
@@ -65,6 +59,8 @@ def analyse(path, span):
     x = x[int(a * RATE):int(b * RATE)]
     flux, t = onsets(x), a + np.arange(len(x) // HOP + 1)[: len(onsets(x))] * HOP / RATE + LEAD
     late = t > (a + b) / 2  # a theme may open with noises; by its second half it has a pulse
+    if not flux[late].std() > 0:
+        raise RuntimeError("the opening theme is silent")
     period, phase = _grid(flux[late], t[late])
 
     for _ in range(3):  # settle on the onsets themselves
@@ -123,3 +119,11 @@ def slots(info, lively=6.0):
             if at + length <= end + beat / 2:  # the last shot may run a little into the first word
                 out.append((round(at, 3), round(at + length, 3)))
     return out
+
+
+def even(span):
+    """Shots of equal length over the whole theme."""
+    a, b = span
+    count = max(1, round((b - a) / SHOT))
+    edges = [round(a + (b - a) * k / count, 3) for k in range(count + 1)]
+    return list(zip(edges, edges[1:]))

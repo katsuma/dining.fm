@@ -20,6 +20,15 @@ def ask(prompt, schema, model, cache_dir, pictures=(), read=lambda answer: answe
             return read(json.loads(cache.read_text()))
         except Exception:
             pass  # unusable: ask again
+    for last in (False, True):
+        try:
+            return _ask(prompt, schema, model, cache, pictures, read)
+        except RuntimeError:
+            if last:
+                raise
+
+
+def _ask(prompt, schema, model, cache, pictures, read):
     content = [{"type": "text", "text": prompt}]
     for caption, data in pictures:
         content += [{"type": "text", "text": caption}, {"type": "image", "source": {
@@ -30,7 +39,7 @@ def ask(prompt, schema, model, cache_dir, pictures=(), read=lambda answer: answe
              "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
              "--json-schema", json.dumps(schema)],
             input=json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n",
-            capture_output=True, text=True, timeout=TIMEOUT, cwd=cache_dir)
+            capture_output=True, text=True, timeout=TIMEOUT, cwd=cache.parent)
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"claude -p gave no answer within {TIMEOUT}s") from None
     replies = []

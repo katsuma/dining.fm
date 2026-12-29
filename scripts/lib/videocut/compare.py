@@ -58,7 +58,7 @@ def compare(placement, truth):
         "videos": lambda a, b: _stem(a["file"]) == _stem(b["file"]),
         "captions": lambda a, b: bool(_letters(a["text"]) & _letters(b["text"])),
     }
-    clip = lambda items, video: [i for i in items if _stem(i["file"]).startswith("DJI") == video]
+    clip = lambda items, video: [i for i in items if (i.get("src") is not None) == video]
     groups = {"photos": (clip(placement["media"], False), clip(truth["media"], False)),
               "videos": (clip(placement["media"], True), clip(truth["media"], True)),
               "captions": (placement["captions"], truth["captions"])}

@@ -18,6 +18,9 @@ CHAPTER_STYLE = {"font": "Hiragino Maru Gothic ProN", "face": "W4", "size": 48, 
 CAPTION_STYLE = {"font": "Hiragino Sans", "face": "W8", "size": 98, "align": "center", "at": (4.854, -423.299)}
 OUTLINE = 'strokeColor="1 1 1 1" strokeWidth="-4"'  # negative: outline and fill
 VIDEO = {".mp4", ".mov"}
+PICTURE = {".heic", ".png", ".jpg", ".jpeg"}
+RATES = {"23.98": Fraction(24000, 1001), "24": Fraction(24), "25": Fraction(25), "29.97": Fraction(30000, 1001),
+         "30": Fraction(30), "50": Fraction(50), "59.94": Fraction(60000, 1001), "60": Fraction(60)}
 
 
 def frame(seconds):
@@ -37,7 +40,8 @@ def at(seconds):
 def probe(path):
     out = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration:"
-         "stream=codec_type,width,height,r_frame_rate,nb_frames,duration_ts,sample_rate,channels:stream_tags=timecode",
+         "stream=codec_type,width,height,r_frame_rate,nb_frames,duration,sample_rate,channels:stream_tags=timecode"
+         ":stream_side_data=rotation",
          "-of", "json", str(path)], check=True, capture_output=True, text=True).stdout)
     kinds = {}
     for s in out["streams"]:
@@ -51,7 +55,33 @@ def timecode_frames(code, rate):
     nominal = round(rate)
     minutes = h * 60 + m
     n = (minutes * 60 + s) * nominal + f
-    return n - 2 * (minutes - minutes // 10) if ";" in code else n
+    return n - nominal // 15 * (minutes - minutes // 10) if ";" in code else n
+
+
+def video_format(stream):
+    """(width, height, name of the frame rate) as it is seen, or None if the rate is unusual."""
+    w, h = stream["width"], stream["height"]
+    if any(abs(int(d.get("rotation", 0))) % 180 == 90 for d in stream.get("side_data_list", ())):
+        w, h = h, w
+    rate = Fraction(stream["r_frame_rate"])
+    name = min(RATES, key=lambda k: abs(RATES[k] - rate))
+    return (w, h, name) if abs(RATES[name] - rate) < 0.01 else None
+
+
+def unusable(path):
+    """Why a file cannot go on the timeline, or None."""
+    if path.suffix.lower() in PICTURE:
+        return None
+    if path.suffix.lower() not in VIDEO:
+        return "対応していない形式です(使えるのは HEIC、JPEG、PNG、MP4、MOV)"
+    try:
+        kinds, length = probe(path)
+        if "video" not in kinds or not length:
+            return "映像が入っていません"
+        if not video_format(kinds["video"]):
+            return f'対応していないコマ数です({kinds["video"]["r_frame_rate"]})'
+    except (subprocess.CalledProcessError, ValueError, KeyError, ZeroDivisionError):
+        return "壊れているか、読めない動画です"
 
 
 def image_size(path):
@@ -83,7 +113,7 @@ def at_span(item):
 
 
 def render(name, placement, audio, background, media_dir):
-    formats, assets, clips, ids = [], [], [], {}
+    formats, assets, clips, ids, shapes = [], [], [], {}, {}
     url = lambda p: quoteattr("file://" + quote(str(Path(p).resolve())))
 
     def still(path):
@@ -100,17 +130,24 @@ def render(name, placement, audio, background, media_dir):
             i = ids[path] = f"a{len(ids) + 1}"
             kinds, _ = probe(path)
             v, a = kinds["video"], kinds.get("audio")
-            if (v["width"], v["height"], v["r_frame_rate"]) != (1920, 1080, "30000/1001"):
-                raise ValueError(f"{path.name}: only 1920x1080 at 29.97 fps is supported")
+            shape = video_format(v)
+            if not shape:
+                raise ValueError(f'{path.name}: {v["r_frame_rate"]} frames per second is not supported')
+            step = 1 / RATES[shape[2]]
+            if shape not in shapes:
+                shapes[shape] = f"clip{len(shapes) + 1}"
+                known = 'name="FFVideoFormat1080p2997" ' if shape == (1920, 1080, "29.97") else ""
+                formats.append(f'<format id="{shapes[shape]}" {known}frameDuration="{_time(step)}" width="{shape[0]}" '
+                               f'height="{shape[1]}" colorSpace="1-1-1 (Rec. 709)"/>\n')
             code = v.get("tags", {}).get("timecode", "00:00:00:00")
-            step = Fraction(1001, 30000)
-            start = timecode_frames(code, 29.97) * step
+            frames = int(v.get("nb_frames") or float(v["duration"]) * RATES[shape[2]])
+            start = timecode_frames(code, float(RATES[shape[2]])) * step
             sound = (f'hasAudio="1" audioSources="1" audioChannels="{a["channels"]}" audioRate="{a["sample_rate"]}" '
                      if a else "")
             assets.append(f'<asset id="{i}" name={quoteattr(path.stem)} start="{_time(start)}" '
-                          f'duration="{_time(int(v["nb_frames"]) * step)}" hasVideo="1" format="clip" videoSources="1" '
+                          f'duration="{_time(frames * step)}" hasVideo="1" format="{shapes[shape]}" videoSources="1" '
                           f'{sound}><media-rep kind="original-media" src={url(path)}/></asset>\n')
-            ids[path, "info"] = start, step, ";" in code, int(v["nb_frames"]), bool(a)
+            ids[path, "info"] = start, step, ";" in code, frames, bool(a), shape
         return ids[path], *ids[path, "info"]
 
     end = placement["end"]
@@ -123,13 +160,13 @@ def render(name, placement, audio, background, media_dir):
         span = at_span(m)
         head = f'lane="{MEDIA}" offset="{at(m["start"])}" name={quoteattr(path.stem)}'
         if path.suffix.lower() in VIDEO:
-            i, start, step, drop, frames, has_audio = video(path)
+            i, start, step, drop, frames, has_audio, shape = video(path)
             first = round(Fraction(m["src"]) / step)
             if (first * step) + Fraction(frame(m["end"]) - frame(m["start"]), FPS) > frames * step:
                 raise ValueError(f"{path.name}: {m['src']}s is too late for this clip")
             clips.append(f'<asset-clip ref="{i}" {head} start="{_time(start + first * step)}" duration="{span}" '
-                         f'format="clip" tcFormat="{"DF" if drop else "NDF"}" audioRole="dialogue">'
-                         f'<conform-rate srcFrameRate="29.97"/>'
+                         f'format="{shapes[shape]}" tcFormat="{"DF" if drop else "NDF"}" audioRole="dialogue">'
+                         + (f'<conform-rate srcFrameRate="{shape[2]}"/>' if shape[2] != "60" else "") +
                          f'{"<adjust-volume amount=" + chr(34) + "-96dB" + chr(34) + "/>" if has_audio else ""}'
                          f'</asset-clip>\n')
         else:
@@ -144,8 +181,6 @@ def render(name, placement, audio, background, media_dir):
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n<fcpxml version="1.15">\n<resources>\n'
         '<format id="seq" name="FFVideoFormat1080p60" frameDuration="100/6000s" width="1920" height="1080" '
-        'colorSpace="1-1-1 (Rec. 709)"/>\n'
-        '<format id="clip" name="FFVideoFormat1080p2997" frameDuration="1001/30000s" width="1920" height="1080" '
         'colorSpace="1-1-1 (Rec. 709)"/>\n<format id="none" name="FFVideoFormatRateUndefined"/>\n'
         + "".join(formats) +
         f'<asset id="audio" name={quoteattr(Path(audio).stem)} start="0s" duration="{int(length * FPS) * 100}/6000s" '

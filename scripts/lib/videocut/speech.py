@@ -13,6 +13,7 @@ def plain(text):
 
 
 def clock(t):
+    t = round(t, 1)
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 

@@ -9,9 +9,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .timeline import CAPTION_STYLE, CHAPTER_STYLE, VIDEO
+from .timeline import CAPTION_STYLE, CHAPTER_STYLE, VIDEO, probe, video_format
 
 W, H, FPS = 1280, 720, 60
+UNIT = FPS  # frames of a still picture that are encoded once and repeated
 FONTS = {"W4": "/System/Library/Fonts/ヒラギノ丸ゴ ProN W4.ttc", "W8": "/System/Library/Fonts/ヒラギノ角ゴシック W8.ttc"}
 
 
@@ -55,6 +56,8 @@ def render(placement, audio, background, media_dir, out, work):
             stills[name] = Image.open(jpg).convert("RGB")
         return stills[name]
 
+    ground = work / "ground.png"
+    base.save(ground)
     for n, (a, b) in enumerate(zip(edges, edges[1:])):
         on = lambda items: [i for i in items if f(i["start"]) <= a < f(i["end"])]
         shown = on(media)[-1:]
@@ -65,17 +68,29 @@ def render(placement, audio, background, media_dir, out, work):
         for items, style in ((chapters, CHAPTER_STYLE), (captions, CAPTION_STYLE)):
             for i in on(items):
                 _write(layer, i, style)
-        picture, part = work / "layer.png", work / f"part{n:03}.mp4"
+        picture, part = work / "layer.png", work / f"part{n:04}.mp4"
         layer.save(picture)
         if moving:
             at = shown[0]["src"] + (a - f(shown[0]["start"])) / FPS
-            source = ["-ss", at, "-i", Path(media_dir) / shown[0]["file"], "-i", picture,
-                      "-filter_complex", f"[0:v]scale={W}:{H},fps={FPS},setsar=1[v];[v][1:v]overlay,format=yuv420p"]
+            path = Path(media_dir) / shown[0]["file"]
+            w, h, _ = video_format(probe(path)[0]["video"])
+            source, graph = ["-ss", at, "-i", path, "-i", picture], f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,fps={FPS},setsar=1"
+            if abs(w / h - W / H) > 0.01:  # the background shows beside it
+                source += ["-loop", 1, "-framerate", 1, "-i", ground]
+                graph += f"[s];[2:v][s]overlay=(W-w)/2:(H-h)/2:eof_action=repeat,fps={FPS}"
+            source += ["-filter_complex", graph + "[v];[v][1:v]overlay,format=yuv420p"]
         else:
-            source = ["-loop", 1, "-r", FPS, "-i", picture, "-vf", "format=yuv420p", "-tune", "stillimage"]
-        _run(*source, "-frames:v", b - a, "-an", "-r", FPS, "-c:v", "libx264", "-preset", "veryfast",
-             "-crf", 20, "-video_track_timescale", 30000, part)
-        parts.append(part)
+            source = ["-loop", 1, "-framerate", FPS, "-i", picture, "-vf", "format=yuv420p", "-tune", "stillimage"]
+
+        def encode(frames, part):
+            _run(*source, "-frames:v", frames, "-an", "-r", FPS, "-c:v", "libx264", "-preset", "veryfast",
+                 "-threads", 4, "-crf", 20, "-video_track_timescale", 30000, part)
+            return part
+        times, rest = (0, b - a) if moving else divmod(b - a, UNIT)
+        if times:
+            parts += [encode(UNIT, part)] * times
+        if rest:
+            parts.append(encode(rest, work / f"part{n:04}-rest.mp4"))
     listing = work / "parts.txt"
     listing.write_text("".join(f"file '{p}'\n" for p in parts))
     _run("-f", "concat", "-safe", 0, "-i", listing, "-i", audio, "-map", "0:v", "-map", "1:a:0", "-t", total / FPS,

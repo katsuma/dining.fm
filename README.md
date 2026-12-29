@@ -87,6 +87,64 @@ It warns, at the end of the run and under `warnings` in the .json, when conversa
 
 The requirements are those of `scripts/autocut`. Tests: those of `scripts/autocut`, and `ruby tests/summary_method_test.rb`.
 
+## Rough-cutting the video version
+
+`scripts/video-rough-cut make <episode>` puts the finished audio, the background illustration, photos, videos, captions and chapter names of an episode on a timeline for Final Cut Pro. Import the `.fcpxml` and finish by hand: every item is connected to the audio on its own, so it can be moved or deleted without affecting the others.
+
+```sh
+# In the environment or in .env
+MP3_DIR=...           # holds <episode>.mp3 and <episode>.logicx (read only)
+AUTOCUT_DIR=...       # the transcript, shared with scripts/autocut; made if it is not there yet
+VIDEO_MEDIA_DIR=...   # holds the photos and videos in <episode>/ (read only)
+VIDEO_BACKGROUND=...  # background illustration, 16:9
+VIDEO_OUT_DIR=...     # receives <episode>/ with the results and caches
+OUT_DIR=...           # optional: <episode>_local.json of scripts/rebuild-summary corrects misheard names
+
+scripts/video-rough-cut template 203          # describes every photo and video, and drafts the spec
+scripts/video-rough-cut make 203              # the whole episode
+scripts/video-rough-cut make 203 --only-spec  # nothing but what the spec asks for
+scripts/video-rough-cut make 203 --end 600    # the first ten minutes
+```
+
+`--media`, `--background`, `--out` and `--summary` override the settings for one episode. Chapters come from the description in the RSS feed; for an episode that is not published yet, pass a text file with lines like `01:34 title` as `--description`. Add `--take N` when the project has several takes. Earlier results are never overwritten: without `--name`, the next free number is added.
+
+`make` writes `<episode> 粗編集.fcpxml`, an `.mp4` preview, a `.json` with the placement (edit it and run `build` to render it again) and `確認.txt`, which lists what to check, what was placed when and why, and what was left out.
+
+### The spec
+
+Put `動画の指定.txt` among the photos and videos of the episode to decide things yourself. `template` drafts it with a description of every file; all of it is optional.
+
+```
+指定以外: 自動          (なし: only what is written here)
+
+[使いたい素材]
+0036 2-8秒 @ 9:34-9:40           part of a file name is enough if it is unique; 2-8秒 is the part of the video
+IMG_0001 @ 会話に出る言葉 / 4秒    a scene is a time or words that are said
+IMG_0002 @ 駅から / 2回目          the second time they are said
+0040 @ テーマ曲                   over the opening theme; テーマ曲 3 is its third shot
+
+[出したい字幕]
+駅から3分 @ 駅から
+
+[素材メモ]
+0040 = what it really shows
+```
+
+What is written there always wins. Whatever cannot be placed as written (an unknown file, words that are not said or are said several times, overlaps) is listed in `確認.txt`.
+
+### How the rest is filled in
+
+- The transcript is aligned to the published mp3 as for the summary, so words have their time in the episode.
+- Claude describes the photos and videos from shrunken stills, and decides from text which of them belongs to which words and which captions to show. No audio and no original photo or video leaves the Mac. Answers are cached, so the same input gives the same result.
+- Shots over the opening theme change on its beats. Each place and each kind of scene (street, shop front, meal, ...) appears once if there is enough material; if one has to come back, another kind goes in between.
+- Parts of videos where the face of anyone but the hosts is large are not used, as far as Claude can tell from two stills per second. Check before publishing.
+
+It keeps going, with a warning, if there is no theme, no steady beat, no spec, no description or hardly any material. It needs the raw tracks of the episode, so episodes without a Logic Pro project are not supported. Photos must be HEIC, JPEG or PNG and videos MP4 or MOV; others are listed and left out. Only 1080p videos at 29.97 frames per second have been tried in Final Cut Pro.
+
+The requirements are those of `scripts/autocut`. Results contain conversation text and local paths, so keep `VIDEO_OUT_DIR` outside this repository.
+
+Tests: `uv run --python 3.12 --with pytest --with numpy --with pillow pytest tests/videocut`
+
 ---
 
 Built with ❤️ using React Router.
