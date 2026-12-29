@@ -33,7 +33,7 @@ import {
   releaseBlockers,
   type Snapshot,
 } from "../app/data/snapshot.ts";
-import { fetchSnapshot } from "./snapshot.ts";
+import { databaseUrl, fetchSnapshot } from "./snapshot.ts";
 
 const VERCEL_CLI = "vercel@68";
 const PRODUCTION_URL = "https://dining.fm";
@@ -116,12 +116,7 @@ async function makeSnapshot(skipFeedCheck: boolean): Promise<{
   next: Snapshot;
   previous: Snapshot | null;
 }> {
-  if (existsSync(".env")) process.loadEnvFile(".env");
-  const connectionString = process.env.POSTGRES_URL;
-  if (!connectionString) {
-    throw new ReleaseError("POSTGRES_URL is not set (environment or .env)");
-  }
-  const next = await fetchSnapshot(connectionString);
+  const next = await fetchSnapshot(databaseUrl());
   writeFileSync(NEXT_SNAPSHOT_PATH, JSON.stringify(next, null, 2) + "\n");
   // Re-read through the validator, exactly as the build will.
   readSnapshotFile(NEXT_SNAPSHOT_PATH);

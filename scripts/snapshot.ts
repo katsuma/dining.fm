@@ -11,7 +11,8 @@
 //
 // scripts/release runs the first form; run the second when the sample
 // should be refreshed, and commit the result.
-import { writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import path from "node:path";
 import pg from "pg";
 
@@ -76,6 +77,19 @@ function writeSnapshot(filePath: string, snapshot: Snapshot): void {
   writeFileSync(filePath, JSON.stringify(snapshot, null, 2) + "\n");
 }
 
+// POSTGRES_URL from the environment, else from .env. Only this one value is
+// read: loading all of .env into process.env would hand variables such as
+// VERCEL_PROJECT_ID to the Vercel CLI that scripts/release runs.
+export function databaseUrl(): string {
+  const fromEnv = process.env.POSTGRES_URL;
+  if (fromEnv) return fromEnv;
+  if (existsSync(".env")) {
+    const fromFile = parseEnv(readFileSync(".env", "utf8")).POSTGRES_URL;
+    if (fromFile) return fromFile;
+  }
+  throw new Error("POSTGRES_URL is not set (environment or .env)");
+}
+
 export async function fetchSnapshot(
   connectionString: string
 ): Promise<Snapshot> {
@@ -136,8 +150,6 @@ export function makeSample(full: Snapshot): {
 }
 
 async function main(args: string[]): Promise<void> {
-  if (existsSync(".env")) process.loadEnvFile(".env");
-
   if (args[0] === "sample") {
     const from = option(args, "--from", FULL_SNAPSHOT_PATH);
     const { sample, anchorId } = makeSample(readSnapshotFile(from));
@@ -151,11 +163,7 @@ async function main(args: string[]): Promise<void> {
   }
 
   const out = option(args, "--out", FULL_SNAPSHOT_PATH);
-  const connectionString = process.env.POSTGRES_URL;
-  if (!connectionString) {
-    throw new Error("POSTGRES_URL is not set (environment or .env)");
-  }
-  const snapshot = await fetchSnapshot(connectionString);
+  const snapshot = await fetchSnapshot(databaseUrl());
   writeSnapshot(out, snapshot);
   const withRelated = snapshot.episodes.filter(
     (e) => e.relatedEpisodeIds.length > 0
