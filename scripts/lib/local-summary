@@ -82,7 +82,7 @@ def main():
             f"{' and elsewhere' if len(gaps) > SHOWN else ''}. Material heard over 60s later than it was recorded is never found")
     for warning in warnings:
         log(f"WARNING: {warning}")
-    heard = aired.select(words, found["pieces"])
+    heard = aired.select(words, found["pieces"], found["starts"])
     if not heard:
         sys.exit("None of the transcript is in the published episode; is this the right take?")
     turns = aired.turns(heard, aired.speakers(heard, levels))

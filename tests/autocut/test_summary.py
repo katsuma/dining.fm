@@ -25,15 +25,21 @@ def turn(text, who=0):
 
 def test_only_aired_words_are_kept_in_the_order_of_the_episode():
     words = [word(1, 2, "a"), word(3, 4, "b"), word(5, 6, "c"), word(7, 8, "d")]
-    got = aired.select(words, [[4.9, 8.5], [0.5, 2.5], [2.5, 3.05]])  # "b" is cut, "a" was moved to the end
+    got = aired.select(words, [[4.9, 8.5], [0.5, 2.5], [2.5, 3.05]], [0, 3.6, 5.6])  # "b" is cut, "a" was moved to the end
     assert [w["text"] for w in got] == ["c", "d", "a"]
     assert got[0]["at"] == pytest.approx(0.1) and got[2]["at"] == pytest.approx(4.1)
 
 
 def test_a_word_with_a_cut_inside_is_listed_once_and_a_repeated_one_twice():
     words = [word(1, 2, "a")]
-    assert len(aired.select(words, [[0, 1.4], [1.6, 3]])) == 1
-    assert len(aired.select(words, [[0, 3], [0, 3]])) == 2
+    assert len(aired.select(words, [[0, 1.4], [1.6, 3]], [0, 1.4])) == 1
+    assert len(aired.select(words, [[0, 3], [0, 3]], [0, 3])) == 2
+
+
+def test_music_between_two_pieces_moves_the_words_after_it():
+    words = [word(1, 2, "a"), word(5, 6, "b")]
+    assert [w["at"] for w in aired.select(words, [[0, 3], [4, 7]], [0, 3])] == [pytest.approx(x, abs=0.01) for x in (1, 4)]
+    assert [w["at"] for w in aired.select(words, [[0, 3], [4, 7]], [0, 29])] == [pytest.approx(x, abs=0.01) for x in (1, 30)]
 
 
 def test_speaker_is_the_louder_microphone():

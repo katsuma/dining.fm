@@ -19,14 +19,16 @@ LONG = 200       # characters after which a turn is broken at the next full stop
 THEME, CLOSING, JINGLE, SHARE = 30.0, 15.0, 5.0, 0.06
 
 
-def select(words, pieces, share=0.5, enough=0.12, late=0.2):
+def select(words, pieces, starts, share=0.5, enough=0.12, late=0.2):
     """Words that were aired, in the order of the episode, with `at` in episode seconds.
+
+    `pieces` are the raw spans that were aired and `starts` where each begins in the episode. Adding up
+    the pieces is not enough: music inserted between two of them would be left out.
 
     Whisper stretches words over the silence and the fillers before them, so a
     word survives a cut if `share` of it, or `enough` seconds, was aired. Its times
     tend to be early too, hence `late`. Material aired twice is listed twice.
     """
-    starts = np.cumsum([0] + [b - a for a, b in pieces])
     out = []
     for w in words:
         end = w["end"] + late
@@ -47,12 +49,17 @@ def select(words, pieces, share=0.5, enough=0.12, late=0.2):
     return sorted(out, key=lambda w: w["at"])
 
 
+def theme(unmatched, length):
+    """Span of the opening theme among those not in the raw tracks, or None."""
+    return next((s for s in unmatched if s[0] < length / 2 and THEME - 10 <= s[1] - s[0] <= THEME), None)
+
+
 def missing(unmatched, length):
     """Spans [start, end] of the episode that may be conversation the transcript lacks; empty if all is ordinary."""
     long = [s for s in unmatched if s[1] - s[0] > JINGLE]
     if long and long[-1][1] > length - 5 and long[-1][1] - long[-1][0] <= CLOSING:
         long.pop()
-    music = next((s for s in long if s[0] < length / 2 and THEME - 10 <= s[1] - s[0] <= THEME), None)
+    music = theme(long, length)
     long = [s for s in long if s is not music]
     if not long and sum(b - a for a, b in unmatched) > SHARE * length:
         return unmatched  # many short ones

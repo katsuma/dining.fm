@@ -1,5 +1,6 @@
 """Run with: uv run --python 3.12 --with pytest --with numpy pytest tests/autocut"""
 
+import json
 import os
 import re
 import subprocess
@@ -244,6 +245,21 @@ def test_what_is_not_in_the_raw_tracks_is_reported_in_episode_time(monkeypatch):
     assert got["unmatched"] == [pytest.approx([10, 15], abs=0.3)]
 
 
+@pytest.mark.parametrize("before, after", [((5, 20), (23, 40)), ((5, 20), (19, 40)), ((5, 20), (20, 40))])
+def test_pieces_after_inserted_music_start_where_they_are_heard(monkeypatch, before, after):
+    """The talk may go on after the theme with a cut, a little repeated, or exactly where it stopped."""
+    tracks, at = [noise(k) for k in (0, 1)], lambda s: int(s * truth.RATE)
+    talk, music = sum(tracks), noise(7)[:at(10)]
+    files = {"mix": np.concatenate([talk[at(before[0]):at(before[1])], music, talk[at(after[0]):at(after[1])]]),
+             "one": tracks[0], "two": tracks[1]}
+    monkeypatch.setattr(audio, "load", lambda name, rate: files[name])
+    got = truth.recover("mix", ("one", "two"))
+    assert got["starts"][0] == pytest.approx(0, abs=0.1) and got["starts"][-1] == pytest.approx(25, abs=0.3)
+    words = [{"start": s + 0.2, "end": s + 0.8, "text": str(s)} for s in range(45)]
+    late = {w["text"]: w["at"] for w in aired.select(words, got["pieces"], got["starts"])}
+    assert late["10"] == pytest.approx(5.2, abs=0.2) and late["30"] == pytest.approx(25.2 + 30 - after[0], abs=0.2)
+
+
 def test_material_moved_too_far_back_is_reported(monkeypatch):
     """A known limit of the alignment: the words are lost, but not silently."""
     tracks = [np.concatenate([noise(k), noise(k + 10), noise(k + 20), noise(k + 30)]) for k in (0, 1)]
@@ -276,10 +292,13 @@ def test_many_short_gaps_are_reported_together():
     [(5, 20), (10, 25), (28, 40)]])  # 10-20s is heard twice
 def test_alignment_recovers_what_was_aired_in_the_order_of_the_episode(monkeypatch, spans):
     tracks = [noise(k) for k in (0, 1)]
-    pieces = published(monkeypatch, *tracks, aired=sum(tracks), spans=spans)["pieces"]
+    got = published(monkeypatch, *tracks, aired=sum(tracks), spans=spans)
+    pieces = got["pieces"]
     assert pieces == [pytest.approx(span, abs=0.1) for span in spans]
     words = [{"start": s + 0.2, "end": s + 0.8, "text": str(s)} for s in range(45)]
-    assert [w["text"] for w in aired.select(words, pieces)] == [str(s) for a, b in spans for s in range(a, b)]
+    lengths = [b - a for a, b in spans]
+    assert got["starts"] == pytest.approx([sum(lengths[:k]) for k in range(len(spans))], abs=0.1)
+    assert [w["text"] for w in aired.select(words, pieces, got["starts"])] == [str(s) for a, b in spans for s in range(a, b)]
 
 
 def test_alignment_says_so_when_nothing_matches(monkeypatch):
@@ -308,9 +327,21 @@ def test_caches_are_not_used_after_the_audio_changed(monkeypatch, tmp_path, read
     for p in paths:
         p.write_text("")
         os.utime(p, (1000, 1000))
-    cache.write_text("[1]")
+    kept = {"starts": [1]}
+    cache.write_text(json.dumps(kept))
     os.utime(cache, (2000, 2000))
-    assert read(paths, cache) == [1]
+    assert read(paths, cache) == kept
     os.utime(paths[2], (3000, 3000))
     with pytest.raises(Redone):
         read(paths, cache)
+
+
+def test_an_alignment_cached_without_the_start_of_the_pieces_is_done_again(monkeypatch, tmp_path):
+    monkeypatch.setattr(audio, "load", MagicMock(side_effect=InterruptedError))
+    paths, cache = [tmp_path / n for n in ("mix.mp3", "one.aif", "two.aif")], tmp_path / "cache.json"
+    for p in paths:
+        p.write_text("")
+        os.utime(p, (1000, 1000))
+    cache.write_text('{"pieces": []}')
+    with pytest.raises(InterruptedError):
+        truth.recover(paths[0], paths[1:], cache)
