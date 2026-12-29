@@ -141,7 +141,7 @@ What is written there always wins. Whatever cannot be placed as written (an unkn
 
 ### Moving mouths
 
-The background is a silent video of the illustration in which the mouth of whoever speaks moves. The confetti around the people floats slowly up and down all the time, each piece at its own pace; everything else stands still. It lies next to the results as `<episode> 背景 口の動き <key>.mp4`, and is used again as long as the audio and the illustration stay the same. Keep it: the `.fcpxml` links to it. When you cut or move the audio in Final Cut Pro, cut the background along with it, or the mouths no longer fit.
+The background is a silent video of the illustration in which the mouth of whoever speaks moves. The confetti around the people floats slowly up and down all the time, each piece at its own pace; everything else stands still. It lies next to the results as `<episode> 背景 口の動き <key>.mp4`, and is used again as long as the audio and the illustration stay the same. Keep it: the `.fcpxml` links to it. For 36 minutes it takes about four minutes to make and 225 MB. When you cut or move the audio in Final Cut Pro, cut the background along with it, or the mouths no longer fit.
 
 Who speaks is told from the level of the two raw tracks, aligned to the published mp3. Whoever is silent keeps the mouth of the illustration, which is open. While speaking, it changes between that one and two drawn ones, half open and closed.
 
