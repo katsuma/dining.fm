@@ -52,6 +52,134 @@ It calls the Vercel Deploy Hook in `VERCEL_DEPLOY_HOOK_URL` (`.env`).
 
 This template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting experience. You can use whatever CSS framework you prefer.
 
+## Rough-cutting a recording
+
+`scripts/autocut <episode>` turns the two raw microphone tracks of a Logic Pro project into an FCPXML with the sound check at the head, long pauses, fillers and false starts already cut out. Import it in Logic Pro and finish by hand; regions reference the untouched raw files, so any edge can be dragged back out, including the very first one. If the talk opens with an introduction, it is kept, and an `opening-alternative` row in the .csv gives the time where the topic itself starts.
+
+```sh
+export MP3_DIR=...      # holds <episode>.logicx and <episode>.mp3 (read only)
+export AUTOCUT_DIR=...  # receives <episode>-autocut.fcpxml, .csv (list of cuts) and caches
+
+scripts/autocut 203
+scripts/autocut 203 --gentle       # fewer, safer cuts and longer pauses
+scripts/autocut 203 --pauses-only  # no transcription, no Claude
+scripts/autocut 203 --evaluate     # also compare with the published mp3
+```
+
+Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), ffmpeg and the `claude` CLI. Audio is transcribed locally; only transcript text is sent to Claude. Results contain conversation text, so keep `AUTOCUT_DIR` outside this repository.
+
+Tests: `uv run --python 3.12 --with pytest --with numpy pytest tests/autocut`
+
+## Rebuilding a summary
+
+`scripts/rebuild-summary <episode>` writes the summary, topics, `embedding_text` and transcript of an episode to `OUT_DIR`, and updates the summary in the database unless `--dry-run` is given. There are two methods, and the script prints which one it uses and why:
+
+| | Local | Gemini |
+|---|---|---|
+| Used when | there is a recording: `$MP3_DIR/<episode>.logicx` exists | there is none |
+| Always with | `--local` | `--gemini` |
+| Audio | stays on the Mac | the published mp3 is uploaded |
+| Needs | `MP3_DIR`, `OUT_DIR`, `AUTOCUT_DIR` | `MP3_DIR`, `OUT_DIR`, `GEMINI_API_KEY`, the database (also for `--dry-run`) |
+| Writes | `<episode>_local.json`, `.txt` | `<episode>_gemini.json`, `.txt`, `_gemini_raw.txt` |
+
+The script never falls back to Gemini when a recording is there but cannot be used. It stops with an error if `AUTOCUT_DIR` is not set, if the project has no raw tracks, if it has several takes and no `--take N`, or if any step fails. Pass `--gemini` to upload the mp3 after all. All settings can be in the environment or in `.env`.
+
+```sh
+scripts/rebuild-summary 203 --dry-run  # local, no database access
+scripts/rebuild-summary 203            # also updates the summary in the database
+scripts/embed-episode 203              # embeds the embedding_text of 203_local.json, or of 203_gemini.json if there is none
+scripts/embed-episode 203 --gemini     # embeds that of 203_gemini.json
+```
+
+The local method:
+
+1. The two raw microphone tracks are transcribed with Whisper, or read from the cache that `scripts/autocut` left behind.
+2. The published mp3 is aligned to the tracks, so that only what survived the edit is kept, in the order of the episode.
+3. The louder microphone tells who is speaking.
+4. Claude corrects names (as a list of replacements, never by rewriting the transcript) and writes the summary, topics and keywords, using the published description from the RSS feed and `KNOWN_TERMS` as references. Each is a separate question, so one that fails does not cost the others.
+
+It warns, at the end of the run and under `warnings` in the .json, when conversation may be missing:
+
+- One track is shorter than the other. Its end is treated as silence, so the other speaker is still transcribed.
+- Parts of the published mp3 are not found in the raw tracks, beyond the usual theme, closing music and jingles. This happens when something was recorded elsewhere, or is heard more than 60 seconds later in the episode than in the recording, which the alignment does not search for. The times are given, so that you can listen to them.
+
+The requirements are those of `scripts/autocut`. Tests: those of `scripts/autocut`, and `ruby tests/summary_method_test.rb`.
+
+## Rough-cutting the video version
+
+`scripts/video-rough-cut make <episode>` puts the finished audio, the background illustration, photos, videos, captions and chapter names of an episode on a timeline for Final Cut Pro. Import the `.fcpxml` and finish by hand: every item is connected to the audio on its own, so it can be moved or deleted without affecting the others.
+
+```sh
+# In the environment or in .env
+MP3_DIR=...           # holds <episode>.mp3 and <episode>.logicx (read only)
+AUTOCUT_DIR=...       # the transcript, shared with scripts/autocut; made if it is not there yet
+VIDEO_MEDIA_DIR=...   # holds the photos and videos in <episode>/ (read only)
+VIDEO_BACKGROUND=...  # background illustration, 16:9
+VIDEO_OUT_DIR=...     # receives <episode>/ with the results and caches
+OUT_DIR=...           # optional: <episode>_local.json of scripts/rebuild-summary corrects misheard names
+
+scripts/video-rough-cut template 203          # describes every photo and video, and drafts the spec
+scripts/video-rough-cut make 203              # the whole episode
+scripts/video-rough-cut make 203 --only-spec  # nothing but what the spec asks for
+scripts/video-rough-cut make 203 --end 600    # the first ten minutes
+```
+
+`--media`, `--background`, `--out` and `--summary` override the settings for one episode. Chapters come from the description in the RSS feed; for an episode that is not published yet, pass a text file with lines like `01:34 title` as `--description`. Add `--take N` when the project has several takes. Earlier results are never overwritten: without `--name`, the next free number is added.
+
+`make` writes `<episode> 粗編集.fcpxml`, an `.mp4` preview, a `.json` with the placement (edit it and run `build` to render it again) and `確認.txt`, which lists what to check, what was placed when and why, and what was left out.
+
+### The spec
+
+Put `動画の指定.txt` among the photos and videos of the episode to decide things yourself. `template` drafts it with a description of every file; all of it is optional.
+
+```
+指定以外: 自動          (なし: only what is written here)
+
+[使いたい素材]
+0036 2-8秒 @ 9:34-9:40           part of a file name is enough if it is unique; 2-8秒 is the part of the video
+IMG_0001 @ 会話に出る言葉 / 4秒    a scene is a time or words that are said
+IMG_0002 @ 駅から / 2回目          the second time they are said
+0040 @ テーマ曲                   over the opening theme; テーマ曲 3 is its third shot
+
+[出したい字幕]
+駅から3分 @ 駅から
+
+[素材メモ]
+0040 = what it really shows
+```
+
+What is written there always wins. Whatever cannot be placed as written (an unknown file, words that are not said or are said several times, overlaps) is listed in `確認.txt`.
+
+### How the rest is filled in
+
+- The transcript is aligned to the published mp3 as for the summary, so words have their time in the episode.
+- Claude describes the photos and videos from shrunken stills, and decides from text which of them belongs to which words and which captions to show. No audio and no original photo or video leaves the Mac. Answers are cached, so the same input gives the same result.
+- Shots over the opening theme change on its beats. Each place and each kind of scene (street, shop front, meal, ...) appears once if there is enough material; if one has to come back, another kind goes in between.
+- Parts of videos where the face of anyone but the hosts is large are not used, as far as Claude can tell from two stills per second. Check before publishing.
+
+### Moving mouths
+
+The background is a silent video of the illustration in which the mouth of whoever speaks moves. The confetti around the people floats slowly up and down all the time, each piece at its own pace; everything else stands still. It lies next to the results as `<episode> 背景 口の動き <key>.mp4`, and is used again as long as the audio and the illustration stay the same. Keep it: the `.fcpxml` links to it. For 36 minutes it takes about four minutes to make and 225 MB. When you cut or move the audio in Final Cut Pro, cut the background along with it, or the mouths no longer fit.
+
+Who speaks is told from the level of the two raw tracks, aligned to the published mp3. Whoever is silent keeps the mouth of the illustration, which is open. While speaking, it changes between that one and two drawn ones, half open and closed.
+
+`--still-background` shows the plain illustration instead, with nothing moving. So does, with a warning, an episode where the two voices cannot be told apart, or an illustration whose mouths are not known. The same goes for `build` without the raw tracks; `make` needs them in any case.
+
+The values that fit one illustration only are in `scripts/lib/talking/mouths.json`, under the fingerprint of its pixels; the illustration itself is not in this repository. To add another one, run `video-rough-cut` with it, copy the fingerprint from the warning, and add an entry (all positions and widths in pixels of the illustration):
+
+- `mouths`: the first is of the first speaker in `scripts/lib/autocut/tracks.py`, the second of the other. `upper` and `lower` are points along the middle of the outline of the open mouth, both from its left corner to its right; `smile` is how far a closed mouth sags between the corners.
+- `line`, `inner_line`: width of the pen for the closed and for the half open mouth. `half`: how far the latter is open, where 1 is the mouth of the illustration.
+- `floating`: one pixel of each loose thing that floats. They have to lie on pure white and touch nothing else; how far each may go without touching anything is worked out. Without this, or if one of them is not a separate thing, only the mouths move.
+- `skin`, `inside`: colors around and inside the mouth. The skin around the mouth has to be a plain color.
+
+### What it needs
+
+It keeps going, with a warning, if there is no theme, no steady beat, no spec, no description or hardly any material. It needs the raw tracks of the episode, so episodes without a Logic Pro project are not supported. Photos must be HEIC, JPEG or PNG and videos MP4 or MOV; others are listed and left out. Only 1080p videos at 29.97 frames per second have been tried in Final Cut Pro.
+
+The requirements are those of `scripts/autocut`. Results contain conversation text and local paths, so keep `VIDEO_OUT_DIR` outside this repository.
+
+Tests: `uv run --python 3.12 --with pytest --with numpy --with pillow pytest tests/videocut tests/talking`
+
 ---
 
 Built with ❤️ using React Router.

@@ -17,20 +17,26 @@ import {
 
 import type { Route } from "./+types/root";
 import "./app.css";
+import fontsHref from "./fonts.css?url";
+import { NonBlockingStylesheets } from "./components/NonBlockingStylesheets";
 import { LinkButton } from "./components/LinkButton";
 import { Heading } from "./components/Heading";
 import { Paragraph } from "./components/Paragraph";
 
 export const links: Route.LinksFunction = () => [
+  // Header background, usually the LCP element. Without this the browser only
+  // finds it after the stylesheets have loaded.
+  {
+    rel: "preload",
+    as: "image",
+    href: "/background-header.png",
+    fetchPriority: "high",
+  },
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
   {
     rel: "preconnect",
     href: "https://fonts.gstatic.com",
     crossOrigin: "anonymous",
-  },
-  {
-    rel: "stylesheet",
-    href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap",
   },
   {
     rel: "alternate",
@@ -39,6 +45,11 @@ export const links: Route.LinksFunction = () => [
     href: "/feed",
   },
 ];
+const fontStylesheets = [
+  fontsHref,
+  "https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&display=swap",
+];
+
 export function Layout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     ReactGA.initialize("G-3MHRGQL5EY");
@@ -52,6 +63,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         {/* yellow-light の色を指定 */}
         <meta name="theme-color" content="#fdfbf8" />
         <Meta />
+        <NonBlockingStylesheets hrefs={fontStylesheets} />
         <Links />
       </head>
       <body>

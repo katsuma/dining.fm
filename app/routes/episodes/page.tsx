@@ -12,6 +12,9 @@ import { EpisodeCard } from "@/components/EpisodeCard";
 import { Heading } from "@/components/Heading";
 import { LinkButton } from "@/components/LinkButton";
 
+// Cards that fit in the first viewport; the rest load their image lazily.
+const eagerImageCount = 6;
+
 export async function loader({ params }: Route.LoaderArgs) {
   assertPrerendering();
 
@@ -83,8 +86,12 @@ function EpisodesPage() {
           dotClassName="bg-orange"
         />
         <div className="flex flex-col gap-3">
-          {episodes.map((episode: Episode) => (
-            <EpisodeCard episode={episode} key={episode.id} />
+          {episodes.map((episode: Episode, index: number) => (
+            <EpisodeCard
+              episode={episode}
+              imageLoading={index < eagerImageCount ? "eager" : "lazy"}
+              key={episode.id}
+            />
           ))}
         </div>
       </section>

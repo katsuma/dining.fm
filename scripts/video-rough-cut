@@ -1,0 +1,434 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11,<3.14"
+# dependencies = [
+#   "mlx-whisper==0.4.3",
+#   "numpy>=2",
+#   "pillow>=11",
+#   "python-dotenv>=1",
+# ]
+# ///
+"""Rough-cut the video version of an episode for Final Cut Pro.
+
+    scripts/video-rough-cut template 203   # describe the photos and videos, draft the spec
+    scripts/video-rough-cut make 203       # placement, .fcpxml, .mp4 and a report of what to check
+
+`make` follows the spec, a text file named 動画の指定.txt that lies among the photos and
+videos of the episode, and lets Claude fill in the rest unless told not to. `template`
+drafts that file. scripts/lib/videocut/spec.py explains what can be written in it. Only
+text and shrunken stills are sent to Claude, through the `claude` command.
+
+    scripts/video-rough-cut build 203 placement.json      # .fcpxml and .mp4 of an edited placement
+    scripts/video-rough-cut compare placement.json edited.fcpxmld
+
+A placement says what is on screen when, in episode seconds:
+    {"end": 600,
+     "chapters": [{"start", "end", "text"}],
+     "captions": [{"start", "end", "text", "size"?}],
+     "media":    [{"start", "end", "file", "src"?, "scale"?, "position"?}]}
+`src` is where a video starts, in seconds from its beginning.
+
+Settings, from the environment or .env; an option overrides each of them for one episode:
+    MP3_DIR           directory with <episode>.logicx and <episode>.mp3 (read only)
+    AUTOCUT_DIR       caches of scripts/autocut, for the transcript
+    VIDEO_MEDIA_DIR   directory with the photos and videos in <episode>/ (read only)   --media
+    VIDEO_BACKGROUND  background illustration (read only)                              --background
+    VIDEO_OUT_DIR     receives <episode>/ with the results and caches                  --out
+    OUT_DIR           optional: <episode>_local.json of scripts/rebuild-summary, for its corrections   --summary
+"""
+
+import argparse
+import html
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "lib"))
+sys.dont_write_bytecode = True
+
+FEED_URL = "https://anchor.fm/s/d89790f4/podcast/rss"  # as scripts/lib/importer/feed_importer.rb
+FEW = 5  # photos and videos; with fewer, most of the episode shows the background
+
+
+def log(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def setting(name, optional=False):
+    if os.environ.get(name):
+        return Path(os.environ[name]).expanduser().resolve()
+    if not optional:
+        sys.exit(f"Set {name} (environment or .env)")
+
+
+def paths(args):
+    """Fill in the paths that were not given as options."""
+    args.out = (args.out or setting("VIDEO_OUT_DIR") / args.episode).expanduser().resolve()
+    given = args.media
+    args.media = (args.media or setting("VIDEO_MEDIA_DIR") / args.episode).expanduser().resolve()
+    if given and not args.media.is_dir():
+        sys.exit(f"{args.media} is not a directory")
+    if args.out == args.media or args.media in args.out.parents:
+        sys.exit("The results cannot go among the photos and videos; choose another --out")
+    args.out.mkdir(parents=True, exist_ok=True)
+
+
+def episode_mp3(args):
+    path = setting("MP3_DIR") / f"{args.episode}.mp3"
+    return path if path.exists() else sys.exit(f"{path} does not exist")
+
+
+def background(args):
+    path = args.background.expanduser().resolve() if args.background else setting("VIDEO_BACKGROUND")
+    return path if path.is_file() else sys.exit(f"{path} does not exist")
+
+
+def files(folder, problems):
+    """Names of the photos and videos that can be used; others are reported."""
+    from videocut import spec, timeline
+    if not folder.is_dir():
+        problems.append(f"素材フォルダ {folder} がありません。素材なしで作ります")
+        return []
+    names, other = [], {}
+    for path in sorted(folder.iterdir()):
+        if path.name.startswith(".") or path.name == spec.NAME or path.is_dir():
+            continue
+        if reason := timeline.unusable(path):
+            other.setdefault(reason, []).append(path.name)
+        else:
+            names.append(path.name)
+    for reason, some in other.items():
+        problems.append(f"使わない素材 {len(some)}個: {reason}: {'、'.join(some[:5])}{' ほか' if len(some) > 5 else ''}")
+    return names
+
+
+def hear(args, problems):
+    """(Speech, span of the opening theme or None, its beats or None), cached until the audio changes."""
+    from autocut import aired, audio, transcript
+    from autocut.tracks import find_tracks
+    from videocut import speech, theme, times
+    mp3 = episode_mp3(args)
+    tracks, take = find_tracks(setting("MP3_DIR") / f"{args.episode}.logicx", args.take)
+    said = setting("AUTOCUT_DIR") / "cache" / (args.episode if take == 1 else f"{args.episode}-take{take}") / "words.json"
+    if not audio.is_cached(said, tracks):
+        log("Transcribing (slow the first time, cached afterwards)")
+    raw = transcript.transcribe(tracks, said)
+    cache = args.out / "cache"
+    cache.mkdir(exist_ok=True)
+    kept = cache / "speech.json"
+    heard = json.loads(kept.read_text()) if audio.is_cached(kept, (mp3, said, *tracks)) else {}
+    if heard.get("take") != take:
+        log("Aligning the episode with the raw tracks")
+        words, found = times.words(raw, mp3, tracks, cache / f"alignment-{take}.json")
+        if not words:
+            sys.exit("None of the transcript is in the published episode; is this the right take?")
+        span, beats = aired.theme(found["unmatched"], found["length"]), None
+        if span:
+            try:
+                beats = theme.analyse(mp3, span)
+            except RuntimeError as error:
+                log(error)
+        heard = {"take": take, "words": words, "length": found["length"], "theme": span, "beats": beats,
+                 "missing": aired.missing(found["unmatched"], found["length"])}
+        kept.write_text(json.dumps(heard, ensure_ascii=False))
+    end = min(args.end or heard["length"], heard["length"])
+    span, beats = heard["theme"], heard["beats"]
+    if not span:
+        problems.append("冒頭のテーマ曲が見つかりません(録音にない20〜30秒の音楽を探しています)。テーマ曲用の映像は入れていません")
+    elif span[0] >= end:
+        span = beats = None
+    elif not beats:
+        problems.append("テーマ曲の拍がはっきりしないため、曲に合わせず同じ長さで切り替えています")
+    from videocut.speech import clock
+    if gaps := [g for g in heard["missing"] if g[0] < end]:
+        problems.append("録音と照らし合わせられない区間があります。会話があっても、素材や字幕は付きません: "
+                        + "、".join(f"{clock(a)}〜{clock(b)}" for a, b in gaps[:10]))
+    path = args.summary or (folder / f"{args.episode}_local.json" if (folder := setting("OUT_DIR", True)) else None)
+    corrections = []
+    if path and path.expanduser().exists():
+        corrections = json.loads(path.expanduser().read_text())["corrections"]
+    elif args.summary:
+        sys.exit(f"{path} does not exist")
+    else:
+        problems.append("要約の結果(<回>_local.json)がないため、固有名詞の聞き間違いが直っていません。先に scripts/rebuild-summary を実行すると直ります")
+    return speech.Speech(heard["words"], corrections, end), span, beats
+
+
+def description(args, problems):
+    """The published description, as text; it holds the chapters."""
+    if args.description:
+        return args.description.expanduser().read_text()
+    kept = args.out / "cache" / "description-feed.txt"
+    number = "{http://www.itunes.com/dtds/podcast-1.0.dtd}episode"
+    try:
+        with urllib.request.urlopen(FEED_URL, timeout=30) as reply:
+            items = ET.fromstring(reply.read()).iter("item")
+        text = next((i.findtext("description") or "" for i in items if i.findtext(number) == args.episode), None)
+        if text is None:
+            problems.append("配信済みの説明文がまだありません。章の名前は入っていません。説明文を書いたファイルを --description で渡せます")
+            return ""
+        kept.write_text(plain_text(text))
+    except (OSError, ET.ParseError) as error:
+        if not kept.exists():
+            problems.append(f"説明文を取得できなかったため、章の名前は入っていません({error})")
+            return ""
+    return kept.read_text()
+
+
+def plain_text(markup):
+    """Text of a description, a line per paragraph, without what every episode ends with."""
+    text = re.sub(r"<[^>]+>", "", re.sub(r"</(?:p|li|ul)>|<br ?/?>", "\n", markup))
+    text = html.unescape(text).split("各プラットフォームのURLはこちらから")[0]
+    text = re.sub(r"\s*/?\s*https?://\S+", "", text)
+    return "\n".join(line.strip() for line in text.splitlines() if line.strip()) + "\n"
+
+
+def chapters(text, end, span):
+    """Chapters from lines like "01:34 title"; none is shown during the theme."""
+    found = [(sum(int(x) * 60 ** i for i, x in enumerate(reversed(m[1].split(":")))), m[2].strip())
+             for m in re.finditer(r"^\s*(\d+(?::\d\d)+)\s+(.+)$", text, re.M)]
+    out = []
+    for (start, title), after in zip(found, [s for s, _ in found[1:]] + [float("inf")]):
+        stop, parts = min(after, end), []
+        if span and start < span[1] and stop > span[0]:
+            parts.append((start, span[0]))
+            if stop > span[1] + 30:  # not worth coming back for less
+                parts.append((span[1], stop))
+        else:
+            parts.append((start, stop))
+        out += [{"start": round(a, 3), "end": round(b, 3), "text": title} for a, b in parts if b - a > 1]
+    return out
+
+
+def template(args):
+    from videocut import materials, spec
+    path, problems = args.out / spec.NAME, []
+    if path.exists():
+        sys.exit(f"{path} already exists")
+    names = files(args.media, problems)
+    for p in problems:
+        log(f"要確認: {p}")
+    if not names:
+        sys.exit("No photos or videos to describe")
+    items = materials.scan([args.media / n for n in names], args.out / "cache", args.model, log)
+    path.write_text(spec.template(items, args.episode + " 回"))
+    materials.overview(items, args.out / "素材一覧.jpg")
+    print(path, args.out / "素材一覧.jpg", sep="\n")
+
+
+def fresh(args):
+    """The name given, or the first that is not taken yet: earlier versions are never overwritten."""
+    taken = lambda name: any((args.out / f"{name}{end}").exists() for end in (".json", ".fcpxml", ".mp4", " 確認.txt"))
+    if args.name:
+        return sys.exit(f"{args.name} already exists in {args.out}; choose another --name") if taken(args.name) else args.name
+    base = f"{args.episode} 粗編集"
+    return next(n for n in (base, *(f"{base} {k}" for k in range(2, 1000))) if not taken(n))
+
+
+def make(args):
+    from videocut import materials, montage, place, spec, theme, timeline
+    started, seconds, problems = time.monotonic(), {}, []
+
+    def timed(name, job, *rest):
+        start = time.monotonic()
+        result = job(*rest)
+        seconds[name] = round(time.monotonic() - start, 1)
+        log(f"{name}: {seconds[name]}s")
+        return result
+
+    args.name = fresh(args)
+    picture, claude = background(args), args.out / "cache" / "claude"
+    if args.spec and not args.spec.exists():
+        sys.exit(f"{args.spec} does not exist")
+    names = files(args.media, problems)
+    path = args.spec or args.media / spec.NAME
+    wishes = spec.read(path.read_text() if path.exists() else "", spec.Files(names))
+    fill = False if args.only_spec else True if args.fill else wishes["fill"] is not False
+    if not path.exists():
+        problems.append(f"「{spec.NAME}」が素材フォルダにないため、" + ("すべて自動で決めました" if fill else "素材も字幕も入れていません"))
+    if fill and len(names) < FEW:
+        problems.append(f"使える素材が{len(names)}個しかないため、ほとんどの時間は背景だけになります")
+    speech, span, beats = timed("speech", hear, args, problems)
+    slots = theme.until(theme.slots(beats) if beats else theme.even(span) if span else [], speech.end)
+    lengths = {n: timeline.video_length(args.media / n) for n in names if spec.is_video(n)}
+    fixed, unclear = spec.resolve(wishes, speech, lengths, slots)
+    problems += wishes["problems"] + unclear
+    fixed["theme"] = montage.theme_fixed(fixed["theme"], slots, fill, problems)
+    text = description(args, problems)
+    named = chapters(text, speech.end, span)
+    if text and not named:
+        problems.append("説明文に「01:34 章の名前」の形の行がないため、章の名前は入っていません")
+    media, captions, opening, spare, items = [], [], [], [], []
+    if fill:
+        items = timed("materials", materials.scan, [args.media / n for n in names], args.out / "cache", args.model, log)
+        for i in items:
+            i |= wishes["memo"].get(i["file"], {})
+            i["usable"] = [[a, min(b, i["length"])] for a, b in i["usable"] if min(b, i["length"]) - a >= 1]
+        items = timed("faces", materials.recheck, items, args.media, args.out / "cache", args.model)
+        if faces := [i["file"] for i in items if i["faces"] == "others_large"]:
+            problems.append(f"ほかの人の顔が大きく写るため、自動では使わない素材 {len(faces)}個: {'、'.join(faces)}")
+        items = timed("scenes", materials.group, items, args.media, claude, args.model)
+        media, captions, spare = timed("placement", place.suggest, speech, items, fixed, text, span, args.model, claude, problems)
+        if slots:
+            body = {}
+            for m in media + fixed["media"]:
+                src = m.get("src", 0)
+                body.setdefault(m["file"], []).append((src, src + m["end"] - m["start"]))
+            opening = timed("theme", montage.suggest, slots, fixed["theme"], items, body, text, args.model, claude, problems)
+            if again := montage.repeats(opening + fixed["theme"], items):
+                problems.append("テーマ曲の映像は、素材や指定の都合で場面が重なっています: " + "、".join(again))
+            bare = sum(b - a for a, b in slots) - sum(i["end"] - i["start"] for i in opening + fixed["theme"])
+            if bare > 0.1:
+                problems.append(f"テーマ曲に使える素材が足りず、{bare:.1f}秒は背景だけです")
+    focus = {i["file"]: i["focus"] for i in items}
+    extra, wanted = media, place.around(fixed["media"], [])
+    shots = place.around(wanted, fixed["theme"], 1)
+    if cut := place.changed(fixed["theme"], shots):
+        problems.append("時刻で指定した素材と重なったため、テーマ曲に指定した素材を短くしたか、外しました: " + "、".join(cut))
+    media = place.around(place.around(shots, opening, 1), extra)
+    captions = place.around(fixed["captions"], captions)
+    media, captions = place.finish(media, captions, lambda n: timeline.image_size(args.media / n), focus)
+    moving = None
+    if not args.plan:
+        moving, problem = timed("mouths", film, args, args.take, speech.end, picture)
+        problems += [problem] if problem else []
+    placement = {"end": speech.end, "take": args.take, "chapters": named, "media": media, "captions": captions, "candidates": spare,
+                 "problems": problems, "theme": beats}
+    saved = args.out / f"{args.name}.json"
+    saved.write_text(json.dumps(placement, ensure_ascii=False, indent=1))
+    write_report(args, placement, items, fill)
+    for p in problems:
+        log(f"要確認: {p}")
+    if not args.plan:
+        timed("build", render, args, placement, picture, moving)
+    log(f"total: {time.monotonic() - started:.1f}s")
+
+
+def write_report(args, placement, items, fill):
+    from videocut.speech import clock
+    path, problems = args.out / f"{args.name} 確認.txt", placement["problems"]
+    lines = [f"{args.name}: " + ("指定以外は自動で補いました" if fill else "指定したものだけで作りました"), "",
+             f"■ 確認してほしいこと({len(problems)}件)", *(f"- {p}" for p in problems or ["なし"]), "", "■ 入れたもの"]
+    for i in sorted(placement["media"] + placement["captions"], key=lambda i: i["start"]):
+        scene = f' [{i["place"]}/{i["kind"]}]' if "kind" in i else ""
+        lines.append(f'{clock(i["start"])}-{clock(i["end"])} {"指定" if i["by"] == "spec" else "自動"} '
+                     + (i["file"] + (f' ({i["src"]:.1f}秒から)' if "src" in i else "") if "file" in i else f'字幕「{i["text"]}」')
+                     + f' … {i["why"]}{scene}')
+    lines += ["", "■ 見送った候補",
+              *(f'{clock(i["start"])} {i.get("file") or i["text"]} … {i["why"]}' for i in placement["candidates"])]
+    shown = {i["file"] for i in placement["media"]}
+    lines += ["", "■ 使わなかった素材", *(f'{i["file"]} … {i["what"]}' for i in items if i["file"] not in shown)]
+    path.write_text("\n".join(lines) + "\n")
+    print(args.out / f"{args.name}.json", path, sep="\n")
+
+
+def film(args, take, end, picture):
+    """(video of the background in which mouths move or None, what to tell the user or None)."""
+    from autocut.tracks import find_tracks
+    from talking import film as talking, mouths
+    if args.still_background:
+        return None, None
+    try:
+        tracks, take = find_tracks(setting("MP3_DIR") / f"{args.episode}.logicx", take)
+        cache = args.out / "cache"
+        cache.mkdir(exist_ok=True)
+        moving, floats = talking.make(picture, episode_mp3(args), tracks, cache / f"alignment-{take}.json", end,
+                                      args.out, f"{args.episode} 背景 口の動き")
+        return moving, None if floats else "このイラストは紙吹雪などを切り分けられないため、口だけが動きます"
+    except mouths.Unknown as error:
+        why = f"このイラストの口の位置が登録されていません(README の Moving mouths を参照。識別子は {error})"
+    except (SystemExit, Exception) as error:  # whatever it is, a still background is better than no rough cut
+        why = str(error)
+    return None, f"口の動きを付けられなかったため、背景は静止画です: {why}"
+
+
+def render(args, placement, picture, moving):
+    from videocut import preview, timeline
+    audio = episode_mp3(args)
+    xml, mp4 = args.out / f"{args.name}.fcpxml", args.out / f"{args.name}.mp4"
+    xml.write_text(timeline.render(args.name, placement, audio, picture, args.media, moving))
+    print(xml)
+    if not args.no_preview:
+        with tempfile.TemporaryDirectory() as work:
+            preview.render(placement, audio, picture, args.media, mp4, Path(work), moving)
+        print(mp4)
+
+
+def build(args):
+    placement = json.loads(args.placement.read_text())
+    args.name = fresh(args)
+    picture = background(args)
+    moving, problem = film(args, args.take or placement.get("take"), placement["end"], picture)
+    if problem:
+        log(f"要確認: {problem}")
+    render(args, placement, picture, moving)
+
+
+def compare(args):
+    from videocut import compare as c
+    exported = args.exported / "Info.fcpxml" if args.exported.is_dir() else args.exported
+    say = lambda i: f'{i["start"]:.1f}-{i["end"]:.1f} {i.get("text") or i["file"]}' + (
+        f' @{i["src"]:.1f}' if i.get("src") is not None else "")
+    for kind, r in c.compare(json.loads(args.placement.read_text()), c.load(exported)).items():
+        print(f'{kind}: both {len(r["both"])}, only ours {len(r["mine"])}, only theirs {len(r["theirs"])}')
+        for a, b in r["both"]:
+            print("  =", say(a), "|", say(b))
+        for mark, items in (("+", r["mine"]), ("-", r["theirs"])):
+            for i in items:
+                print(" ", mark, say(i))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(required=True)
+
+    def command(name, run):
+        p = sub.add_parser(name)
+        p.set_defaults(run=run)
+        if name != "compare":
+            p.add_argument("episode")
+            p.add_argument("--media", type=Path, help="directory with the photos and videos (default: VIDEO_MEDIA_DIR/<episode>)")
+            p.add_argument("--out", type=Path, help="directory for the results and caches (default: VIDEO_OUT_DIR/<episode>)")
+        if name in ("template", "make"):
+            p.add_argument("--model", default="opus", help="Claude model (default: %(default)s)")
+        if name in ("make", "build"):
+            p.add_argument("--name", help="name of the files, the event and the project (default: '<episode> 粗編集', numbered)")
+            p.add_argument("--background", type=Path, help="background illustration (default: VIDEO_BACKGROUND)")
+            p.add_argument("--still-background", action="store_true", help="a plain picture: no moving mouths, no floating confetti")
+            p.add_argument("--take", type=int, help="NN of '<speaker> #NN.aif' when there are several")
+            p.add_argument("--no-preview", action="store_true", help="do not render the .mp4")
+        return p
+
+    command("template", template)
+    p = command("make", make)
+    p.add_argument("--end", type=float, help="seconds of the episode to cover (default: all of it)")
+    p.add_argument("--spec", type=Path, help="spec file, if not the one among the photos and videos")
+    p.add_argument("--description", type=Path, help="text with 'MM:SS title' chapters (default: the RSS feed)")
+    p.add_argument("--summary", type=Path, help="JSON of rebuild-summary (default: OUT_DIR/<episode>_local.json)")
+    how = p.add_mutually_exclusive_group()
+    how.add_argument("--only-spec", action="store_true", help="show nothing that the spec does not ask for")
+    how.add_argument("--fill", action="store_true", help="fill in the rest, whatever the spec says")
+    p.add_argument("--plan", action="store_true", help="stop after the placement; `build` makes the rest")
+    p = command("build", build)
+    p.add_argument("placement", type=Path)
+    p = command("compare", compare)
+    p.add_argument("placement", type=Path)
+    p.add_argument("exported", type=Path)
+    args = parser.parse_args()
+
+    from dotenv import load_dotenv
+    load_dotenv(ROOT.parent / ".env")
+    if args.run is not compare:
+        paths(args)
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

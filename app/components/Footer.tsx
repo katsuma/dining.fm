@@ -95,7 +95,13 @@ const Footer = () => {
 
         <div className="py-8 border-t-2 border-black mt-8 bg-white">
           <div className="flex justify-center">
-            <img src="/logo.svg" alt="dining.fm" width={140} height={34} />
+            <img
+              src="/logo.svg"
+              alt="dining.fm"
+              width={140}
+              height={34}
+              loading="lazy"
+            />
           </div>
           <p className="text-center text-sm text-black-secondary pt-8">
             Copyright (c) dining.fm

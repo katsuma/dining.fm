@@ -78,7 +78,11 @@ const Home = () => {
         <Heading title="最新エピソード" dotClassName="bg-orange" />
         <div className="flex flex-col gap-3">
           {episodes.map((episode: Episode) => (
-            <EpisodeCard episode={episode} key={episode.id} />
+            <EpisodeCard
+              episode={episode}
+              imageLoading="eager"
+              key={episode.id}
+            />
           ))}
         </div>
         <div className="flex justify-center mt-6">
@@ -131,7 +135,7 @@ const Home = () => {
         <Heading title="読みもの" dotClassName="bg-yellow" />
         <div className="flex flex-col gap-3">
           <ArticleCard
-            thumbnailUrl="/podcasting-guide/mic.jpg"
+            thumbnailUrl="/podcasting-guide/mic-thumbnail.webp"
             title="収録・編集環境"
             linkUrl={href("/podcasting-guide")}
             description="マイクやオーディオインターフェースなど収録環境や、編集環境についてのまとめです。"
@@ -187,8 +191,11 @@ const Home = () => {
       {/* Hero */}
       <section className="flex justify-center mt-16 mb-4">
         <img
-          src="/speakers.png"
+          src="/speakers.webp"
           alt="dining.fm"
+          width={336}
+          height={240}
+          loading="lazy"
           className="w-[336px] h-[240px] object-cover"
         />
       </section>

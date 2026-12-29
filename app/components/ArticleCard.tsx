@@ -20,6 +20,9 @@ export const ArticleCard = ({
           <img
             src={thumbnailUrl}
             alt={title}
+            width={76}
+            height={76}
+            loading="lazy"
             className="size-[76px] rounded-[10px] object-cover border-2 border-black"
           />
         </div>

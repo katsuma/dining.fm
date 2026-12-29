@@ -4,8 +4,7 @@ require 'dotenv'
 require 'openai'
 require 'json'
 require 'logger'
-require_relative 'lib/setup'
-require_relative 'lib/models/episode'
+require_relative 'lib/summary_method'
 
 Dotenv.load
 logger = Logger.new($stdout)
@@ -14,29 +13,39 @@ OUT_DIR = ENV.fetch('OUT_DIR')
 
 episode_number = ARGV[0]&.to_i
 unless episode_number && episode_number > 0
-  puts "Usage: #{$0} <episode_number> [--dry-run]"
+  puts "Usage: #{$0} <episode_number> [--dry-run] [--local | --gemini]"
   puts "  e.g. #{$0} 170"
   exit 1
 end
 
 dry_run = ARGV.include?('--dry-run')
 
+requested = %i[local gemini].select { |name| ARGV.include?("--#{name}") }
+abort 'Choose one of --local and --gemini' if requested.size > 1
+begin
+  json_path = SummaryMethod.result_path(OUT_DIR, episode_number, requested.first)
+rescue SummaryMethod::Unusable => e
+  logger.error e.message
+  exit 1
+end
+
+require_relative 'lib/setup'
+require_relative 'lib/models/episode'
+
 episode = Episode.select(:id, :number, :summary).find_by!(number: episode_number)
 
-# Prefer embedding_text from Gemini JSON output (keyword-rich), fall back to summary
-gemini_json_path = "#{OUT_DIR}/#{episode_number}_gemini.json"
-embedding_input = if File.exist?(gemini_json_path)
-  gemini_data = JSON.parse(File.read(gemini_json_path))
-  text = gemini_data['embedding_text'].to_s.strip
+# Prefer the keyword-rich embedding_text that rebuild-summary wrote, fall back to summary.
+embedding_input = if json_path
+  text = JSON.parse(File.read(json_path))['embedding_text'].to_s.strip
   if text.empty?
-    logger.warn "embedding_text is empty in #{gemini_json_path}, falling back to summary"
+    logger.warn "embedding_text is empty in #{json_path}, falling back to summary"
     episode.summary
   else
-    logger.info "Using embedding_text from #{gemini_json_path}"
+    logger.info "Using embedding_text from #{json_path}"
     text
   end
 else
-  logger.info "No Gemini JSON found, using summary from DB"
+  logger.info "No output of rebuild-summary found, using summary from DB"
   episode.summary
 end
 

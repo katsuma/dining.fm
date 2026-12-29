@@ -1,16 +1,14 @@
 @import "tailwindcss";
-@import "@fontsource/m-plus-rounded-1c/400.css";
-@import "@fontsource/m-plus-rounded-1c/800.css";
-@import "@fontsource/m-plus-1p/400.css";
-@import "@fontsource/m-plus-1p/700.css";
+/* Only used for numbers and dates (font-numeric), so Latin is enough. */
+@import "@fontsource/m-plus-rounded-1c/latin-400.css";
+@import "@fontsource/m-plus-rounded-1c/latin-800.css";
 @import "tw-animate-css";
 
 :root {
   --font-*: initial;
   --font-sans:
-    "M PLUS 1p", "Inter", ui-sans-serif, system-ui,
-    sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
-    "Noto Color Emoji";
+    "M PLUS 1p", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
+    "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --font-heading-value: "Zen Maru Gothic", "M PLUS Rounded 1c", sans-serif;
   --font-numeric-value: "M PLUS Rounded 1c", sans-serif;
   --black-primary: #373737;

@@ -5,13 +5,33 @@ require 'httparty'
 require 'json'
 require 'logger'
 require 'base64'
-require_relative 'lib/setup'
-require_relative 'lib/models/episode'
+require 'open3'
+require 'optparse'
+require_relative 'lib/summary_method'
 
 Dotenv.load
 logger = Logger.new($stdout)
 
-GEMINI_API_KEY = ENV.fetch('GEMINI_API_KEY')
+options = {}
+parser = OptionParser.new do |o|
+  o.banner = "Usage: #{$0} <episode_number> [options]   e.g. #{$0} 170"
+  o.separator "Works from the raw tracks if the episode has a recording, and with Gemini if it has none."
+  o.on('--dry-run', 'do not update the database')
+  o.on('--local', 'transcribe the raw tracks on this Mac and summarise with Claude')
+  o.on('--gemini', 'upload the published mp3 to Gemini, even if there is a recording')
+  o.on('--take N', Integer, 'raw tracks to use when the recording has several takes')
+end
+begin
+  parser.parse!(into: options)
+rescue OptionParser::ParseError => e
+  abort "#{e.message}\n#{parser}"
+end
+episode_number = ARGV[0].to_i
+abort parser.to_s unless ARGV.size == 1 && episode_number > 0
+abort 'Choose one of --local and --gemini' if options[:local] && options[:gemini]
+dry_run = options[:'dry-run']
+
+GEMINI_API_KEY = ENV['GEMINI_API_KEY']
 MP3_DIR = ENV.fetch('MP3_DIR')
 OUT_DIR = ENV.fetch('OUT_DIR')
 MODEL = 'gemini-2.5-flash'.freeze
@@ -80,20 +100,78 @@ def build_user_prompt(existing_description)
   PROMPT
 end
 
-episode_number = ARGV[0]&.to_i
-unless episode_number && episode_number > 0
-  puts "Usage: #{$0} <episode_number>"
-  puts "  e.g. #{$0} 170"
-  exit 1
+# The published description, trimmed like FeedImporter does. Reading it from the feed keeps
+# `--local --dry-run` away from the database.
+def description_from_feed(episode_number)
+  require_relative 'lib/importer'
+  require_relative 'lib/importer/feed_importer'
+  feed = Feedjira.parse(HTTParty.get(Importer::FeedImporter::FEED_URL).body)
+  entry = feed.entries.find { |e| e.itunes_episode.to_i == episode_number }
+  entry&.summary.to_s.gsub(Importer::FeedImporter::SUMMARY_TRIMMED_STRING_REGEXP, '').strip
 end
 
-dry_run = ARGV.include?('--dry-run')
+# Transcribe locally from the raw tracks and summarise with Claude. Returns the parsed result.
+def rebuild_locally(episode_number, take, logger)
+  description = description_from_feed(episode_number)
+  if description.empty?
+    logger.error "Episode #{episode_number} is not in the feed, or has no description"
+    exit 1
+  end
+  logger.info "Existing description length: #{description.length} chars"
+
+  output_json = "#{OUT_DIR}/#{episode_number}_local.json"
+  command = ["#{__dir__}/lib/local-summary", episode_number.to_s, '--out', output_json]
+  command += ['--take', take.to_s] if take
+  input = { description: description, known_terms: KNOWN_TERMS }.to_json
+  _, status = Open3.capture2(*command, stdin_data: input)
+  unless status.success?
+    logger.error "Local summary failed. No audio was sent anywhere; --gemini would upload the published mp3 instead"
+    exit 1
+  end
+
+  result = JSON.parse(File.read(output_json))
+  File.write("#{OUT_DIR}/#{episode_number}_local.txt", result['transcript'])
+  result['errors'].each { |name, message| logger.warn "#{name} failed: #{message}" }
+  logger.info "--- Topics ---"
+  result['topics'].each { |t| logger.info "  - #{t}" }
+  logger.info "--- Summary ---"
+  logger.info result['summary'] || '(nil)'
+  logger.info "Full result saved to #{output_json}"
+  result['warnings'].each { |message| logger.warn message }
+  result
+end
 
 mp3_path = "#{MP3_DIR}/#{episode_number}.mp3"
 unless File.exist?(mp3_path)
   logger.error "MP3 file not found: #{mp3_path}"
   exit 1
 end
+
+begin
+  method = SummaryMethod.choose(
+    project: "#{MP3_DIR}/#{episode_number}.logicx", take: options[:take],
+    requested: %i[local gemini].find { |name| options[name] })
+rescue SummaryMethod::Unusable => e
+  logger.error e.message
+  exit 1
+end
+logger.info "Method: #{method.name}, because #{method.reason}"
+
+if method.name == :local
+  result = rebuild_locally(episode_number, options[:take], logger)
+  if dry_run
+    logger.info "[DRY RUN] Skipping DB update"
+  elsif result['summary']
+    require_relative 'lib/setup'
+    Episode.select(:id, :number, :summary).find_by!(number: episode_number).update!(summary: result['summary'])
+    logger.info "Episode #{episode_number} summary updated in DB"
+  else
+    logger.warn "No summary, skipping DB update"
+  end
+  exit
+end
+
+require_relative 'lib/setup'
 
 # Fetch episode from DB to use existing description as reference
 # Select only needed columns to avoid loading the large embedding vector
@@ -237,13 +315,14 @@ def sanitize_json_string(text)
   text.gsub(/[\x00-\x08\x0b\x0c\x0e-\x1f]/u) { |c| "\\u%04x" % c.ord }
 end
 
-# Parse JSON with fallback for invalid control characters
+# Parse JSON with fallback for invalid control characters.
+# allow_duplicate_key keeps the json 2.x behaviour (last key wins); json 3 rejects duplicate keys by default.
 result = begin
-  JSON.parse(result_text)
+  JSON.parse(result_text, allow_duplicate_key: true)
 rescue JSON::ParserError => e
   logger.warn "JSON parse failed (#{e.message.lines.first.strip}), retrying with control character sanitization..."
   begin
-    JSON.parse(sanitize_json_string(result_text))
+    JSON.parse(sanitize_json_string(result_text), allow_duplicate_key: true)
   rescue JSON::ParserError => e2
     logger.warn "JSON parse failed again (#{e2.message.lines.first.strip}), falling back to regex extraction..."
     summary_match = result_text.match(/"summary"\s*:\s*"((?:[^"\\]|\\.)*)"/m)
