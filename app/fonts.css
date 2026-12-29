@@ -1,0 +1,7 @@
+/*
+ * Japanese fonts. Each weight is split into more than 100 @font-face rules, so
+ * this file is loaded without blocking the first render (see
+ * NonBlockingStylesheets).
+ */
+@import "@fontsource/m-plus-1p/400.css";
+@import "@fontsource/m-plus-1p/700.css";
