@@ -18,7 +18,7 @@ LEAST = 0.01         # share of the episode that each of the two speaks alone at
 ALONE = 0.4          # share of all speech that is of one person alone at least: about 0.7 is usual, and below 0.15
                      # both microphones hear both people alike
 MATCHED = 0.7        # share of the episode that is found in the raw tracks at least
-VERSION = 2          # raise when the result changes, or videos made before are used again
+VERSION = 3          # raise when the result changes, or videos made before are used again
 
 
 class Unsure(Exception):
