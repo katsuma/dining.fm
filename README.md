@@ -141,16 +141,17 @@ What is written there always wins. Whatever cannot be placed as written (an unkn
 
 ### Moving mouths
 
-The background is a silent video of the illustration in which the mouth of whoever speaks moves; everything else stands still. It lies next to the results as `<episode> 背景 口の動き <key>.mp4`, and is used again as long as the audio and the illustration stay the same. Keep it: the `.fcpxml` links to it. When you cut or move the audio in Final Cut Pro, cut the background along with it, or the mouths no longer fit.
+The background is a silent video of the illustration in which the mouth of whoever speaks moves. The confetti around the people floats slowly up and down all the time, each piece at its own pace; everything else stands still. It lies next to the results as `<episode> 背景 口の動き <key>.mp4`, and is used again as long as the audio and the illustration stay the same. Keep it: the `.fcpxml` links to it. When you cut or move the audio in Final Cut Pro, cut the background along with it, or the mouths no longer fit.
 
 Who speaks is told from the level of the two raw tracks, aligned to the published mp3. Whoever is silent keeps the mouth of the illustration, which is open. While speaking, it changes between that one and two drawn ones, half open and closed.
 
-`--still-background` shows the plain illustration instead. So does, with a warning, an episode without raw tracks, one where the two voices cannot be told apart, or an illustration whose mouths are not known.
+`--still-background` shows the plain illustration instead, with nothing moving. So does, with a warning, an episode without raw tracks, one where the two voices cannot be told apart, or an illustration whose mouths are not known.
 
 The values that fit one illustration only are in `scripts/lib/talking/mouths.json`, under the fingerprint of its pixels; the illustration itself is not in this repository. To add another one, run `video-rough-cut` with it, copy the fingerprint from the warning, and add an entry (all positions and widths in pixels of the illustration):
 
 - `mouths`: the first is of the first speaker in `scripts/lib/autocut/tracks.py`, the second of the other. `upper` and `lower` are points along the middle of the outline of the open mouth, both from its left corner to its right; `smile` is how far a closed mouth sags between the corners.
 - `line`, `inner_line`: width of the pen for the closed and for the half open mouth. `half`: how far the latter is open, where 1 is the mouth of the illustration.
+- `floating`: one pixel of each loose thing that floats. They have to lie on pure white and touch nothing else; how far each may go without touching anything is worked out. Without this, or if one of them is not a separate thing, only the mouths move.
 - `skin`, `inside`: colors around and inside the mouth. The skin around the mouth has to be a plain color.
 
 ### What it needs

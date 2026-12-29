@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
 sys.dont_write_bytecode = True
 
-from talking import film, lips, mouths, voice  # noqa: E402
+from talking import drift, film, lips, mouths, voice  # noqa: E402
 
 FPS = 30
 ENTRY = {"line": 4, "inner_line": 3, "half": 0.7, "skin": [255, 255, 255], "inside": [255, 0, 0], "mouths": [
@@ -108,7 +108,41 @@ def test_an_illustration_is_known_by_its_pixels(monkeypatch, tmp_path):
 
 def test_every_known_illustration_has_what_is_needed():
     for entry in json.loads(Path(mouths.KNOWN).read_text()).values():
-        assert ENTRY.keys() == entry.keys() and len(entry["mouths"]) == 2
+        assert ENTRY.keys() | {"floating"} == entry.keys() and len(entry["mouths"]) == 2
+
+
+def scattered():
+    """Two loose things, the second right above something that stays, and their pixels."""
+    picture = np.full((108, 192, 3), 255, np.uint8)
+    picture[90:] = 0
+    picture[20:26, 20:30] = (0, 128, 0)
+    picture[80:85, 100:110] = (200, 0, 0)
+    return picture, [[22, 22], [102, 82]]
+
+
+def test_loose_things_float_apart_and_touch_nothing():
+    picture, seeds = scattered()
+    rest, things = drift.lift(picture, seeds)
+    assert (rest[:90] == 255).all() and (rest[90:] == picture[90:]).all()
+    assert 1.5 <= things[0]["reach"] <= 3 and things[1]["reach"] <= 2
+    assert things[0]["period"] != things[1]["period"]
+    assert [t["reach"] for t in drift.lift(picture, seeds)[1]] == [t["reach"] for t in things]
+    floating = drift.Floating(things, (192, 108), (384, 216))
+    base = np.concatenate([np.round(p).astype(np.uint8).ravel() for p in drift.planes(rest.repeat(2, 0).repeat(2, 1))])
+    middles = []
+    for n in range(300):
+        y = floating.add(base, n / 30)[:384 * 216].reshape(216, 384).astype(float)
+        assert (y[180:] == 16).all() and (y[172 + 5:180] >= 233).all()
+        ink = 235 - y[20:80, 30:70]
+        middles.append((ink.sum(1) @ np.arange(60)) / ink.sum())
+        assert ink.sum() == pytest.approx(219 * 0.64 * 240, rel=0.03)  # it neither fades nor leaves a trace
+    assert 3 <= np.ptp(middles) / 2 <= 6 and 0 < np.abs(np.diff(middles)).max() < 0.2
+
+
+@pytest.mark.parametrize("seed", [[0, 0], [50, 100], [500, 5]])  # paper, the table, outside
+def test_what_cannot_be_told_apart_does_not_float(seed):
+    with pytest.raises(drift.Attached):
+        drift.lift(scattered()[0], [seed])
 
 
 @pytest.mark.parametrize("levels, unmatched", [
@@ -132,11 +166,15 @@ def test_a_film_is_silent_fits_the_sequence_and_is_used_again(monkeypatch, tmp_p
     sound = tmp_path / "e.mp3"
     sound.write_bytes(b"")
     make = lambda end: film.make(picture, sound, [], None, end, tmp_path, "film")
-    out = make(2.51)
+    out, floats = make(2.51)
+    assert not floats
     kinds, length = timeline.probe(out)
     assert set(kinds) == {"video"} and timeline.video_format(kinds["video"]) == (1920, 1080, "60")
     assert 2.51 <= length < 2.6
     before = out.stat().st_mtime_ns
-    assert make(2.51) == out and out.stat().st_mtime_ns == before
-    assert make(2.0) != out
+    assert make(2.51) == (out, False) and out.stat().st_mtime_ns == before
+    assert make(2.0)[0] != out
+    for seed, expected in (([48, 31], True), ([0, 0], False)):  # the nose, and nothing
+        known.write_text(json.dumps({mouths.fingerprint(art()): ENTRY | {"floating": [seed]}}))
+        assert make(0.5)[1] == expected
     assert not list(tmp_path.glob(".talking-*"))

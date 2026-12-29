@@ -1,4 +1,4 @@
-"""The background illustration as a silent video, in which the mouth of whoever speaks moves."""
+"""The background illustration as a silent video: the mouth of whoever speaks moves, and the confetti floats."""
 
 import hashlib
 import subprocess
@@ -10,13 +10,13 @@ from PIL import Image
 
 from autocut import truth
 
-from . import lips, mouths, voice
+from . import drift, lips, mouths, voice
 
 SIZE = (1920, 1080)
-DRAWN, FPS = 30, 60  # how often a mouth may change, and the frame rate of the sequence in Final Cut
+DRAWN, FPS = 30, 60  # how often anything may change, and the frame rate of the sequence in Final Cut
 LEAST = 0.01         # share of the episode that each of the two speaks at least
 MATCHED = 0.7        # share of the episode that is found in the raw tracks at least
-VERSION = 1          # raise when the result changes, or videos made before are used again
+VERSION = 2          # raise when the result changes, or videos made before are used again
 
 
 class Unsure(Exception):
@@ -34,15 +34,12 @@ def judge(track_paths, found):
     return levels
 
 
-def write(pictures, shown, out):
+def write(pictures, shown, out, floating=None):
     """A video of `pictures[key]` for each key in `shown`, DRAWN of them a second."""
     height, width = next(iter(pictures.values())).shape[:2]
-    raw = {key: subprocess.run(
-        ["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-i", "pipe:0",
-         "-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p",
-         "-f", "rawvideo", "pipe:1"], input=picture.tobytes(), check=True, capture_output=True).stdout
-        for key, picture in pictures.items()}
-    # Nothing but the mouths moves, so at a lower quality every keyframe would show as a flicker.
+    raw = {key: np.concatenate([np.round(p).astype(np.uint8).ravel() for p in drift.planes(picture)])
+           for key, picture in pictures.items()}
+    # Most of the picture stands still, so at a lower quality every keyframe would show as a flicker.
     encoder = subprocess.Popen(
         ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{width}x{height}",
          "-r", str(DRAWN), "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709",
@@ -50,8 +47,8 @@ def write(pictures, shown, out):
          "-threads", "6", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
          "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
     try:
-        for key in shown:
-            encoder.stdin.write(raw[key])
+        for n, key in enumerate(shown):
+            encoder.stdin.write(floating.add(raw[key], n / DRAWN) if floating else raw[key])
         encoder.stdin.close()
     except BrokenPipeError:
         pass  # its exit code tells
@@ -60,22 +57,28 @@ def write(pictures, shown, out):
 
 
 def make(picture, mp3, track_paths, alignment, end, folder, name):
-    """Path of the video for the first `end` seconds of the episode, in `folder`; one made before from the same
-    sources is used again. Raises mouths.Unknown or Unsure if there cannot be one."""
+    """(path of the video for the first `end` seconds of the episode, whether the confetti floats in it). It is in
+    `folder`; one made before from the same sources is used again. Raises mouths.Unknown or Unsure if there cannot
+    be one."""
     art = mouths.load(picture)
     entry = mouths.find(art)
+    try:
+        rest, things = drift.lift(art, entry.get("floating", []))
+        floating = things and drift.Floating(things, art.shape[1::-1], SIZE)
+    except drift.Attached:
+        rest, floating = art, None
     sources = [(Path(p).name, Path(p).stat().st_size, Path(p).stat().st_mtime_ns) for p in (mp3, *track_paths)]
     key = hashlib.sha256(repr((VERSION, mouths.fingerprint(art), entry, sources, round(end, 3))).encode()).hexdigest()
     out = Path(folder) / f"{name} {key[:8]}.mp4"
     if out.exists():
-        return out
+        return out, bool(floating)
     levels = judge(track_paths, truth.recover(mp3, track_paths, alignment))
     frames = int(np.ceil(end * DRAWN))
     said = [lips.shapes(levels[k], levels[1 - k], DRAWN, frames).tolist() for k in (0, 1)]
     pictures = {pair: np.array(Image.fromarray(drawn).resize(SIZE, Image.LANCZOS))
-                for pair, drawn in mouths.drawings(art, entry).items()}
+                for pair, drawn in mouths.drawings(rest, entry).items()}
     with tempfile.TemporaryDirectory(dir=folder, prefix=".talking-") as work:
         made = Path(work) / "film.mp4"
-        write(pictures, zip(*said), made)
+        write(pictures, zip(*said), made, floating)
         made.rename(out)
-    return out
+    return out, bool(floating)

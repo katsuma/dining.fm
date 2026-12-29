@@ -339,8 +339,9 @@ def film(args, take, end, picture):
         tracks, take = find_tracks(setting("MP3_DIR") / f"{args.episode}.logicx", take)
         cache = args.out / "cache"
         cache.mkdir(exist_ok=True)
-        return talking.make(picture, episode_mp3(args), tracks, cache / f"alignment-{take}.json", end, args.out,
-                            f"{args.episode} 背景 口の動き"), None
+        moving, floats = talking.make(picture, episode_mp3(args), tracks, cache / f"alignment-{take}.json", end,
+                                      args.out, f"{args.episode} 背景 口の動き")
+        return moving, None if floats else "このイラストは紙吹雪などを切り分けられないため、口だけが動きます"
     except mouths.Unknown as error:
         why = f"このイラストの口の位置が登録されていません(README の Moving mouths を参照。識別子は {error})"
     except (SystemExit, Exception) as error:  # whatever it is, a still background is better than no rough cut
@@ -400,7 +401,7 @@ def main():
         if name in ("make", "build"):
             p.add_argument("--name", help="name of the files, the event and the project (default: '<episode> 粗編集', numbered)")
             p.add_argument("--background", type=Path, help="background illustration (default: VIDEO_BACKGROUND)")
-            p.add_argument("--still-background", action="store_true", help="do not move the mouth of whoever speaks")
+            p.add_argument("--still-background", action="store_true", help="a plain picture: no moving mouths, no floating confetti")
             p.add_argument("--take", type=int, help="NN of '<speaker> #NN.aif' when there are several")
             p.add_argument("--no-preview", action="store_true", help="do not render the .mp4")
         return p
