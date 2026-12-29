@@ -43,11 +43,11 @@ def runs(mask):
     return list(zip(edges[::2], edges[1::2]))
 
 
-def speaking(level, other):
+def speaking(level, other, gap=GAP):
     """Whether this person speaks, per HOP. Both may at once."""
     own = (level > SPEECH) & (level > other - BLEED)
     for a, b in runs(~own):
-        if 0 < a and b < len(own) and (b - a) * HOP < GAP:
+        if 0 < a and b < len(own) and (b - a) * HOP < gap:
             own[a:b] = True
     for a, b in runs(own):
         if (b - a) * HOP < BLIP:
@@ -55,10 +55,10 @@ def speaking(level, other):
     return own
 
 
-def follow(level, other):
+def follow(level, other, gap=GAP):
     """{active, mouth, stress}, each 0 to about 1 per HOP: whether to move at all, how wide the mouth is, and
     how much weight is on what is being said."""
-    own = speaking(level, other)
+    own = speaking(level, other, gap)
     heard = np.where(own & (level > other - BLEED), 10 ** (level / 10), 0.0)
     loud = lambda seconds: 10 * np.log10(blur(heard, seconds) + 1e-6)
     return {"own": own, "active": blur(own.astype(float), EASE),

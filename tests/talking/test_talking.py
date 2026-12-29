@@ -1,85 +1,142 @@
-"""uv run --with 'numpy>=2' --with opencv-python-headless python -m unittest tests/talking/test_talking.py"""
+"""Run with: uv run --python 3.12 --with pytest --with numpy --with pillow pytest tests/talking"""
 
+import json
+import shutil
 import sys
-import tempfile
-import unittest
 from pathlib import Path
 
-import cv2
 import numpy as np
+import pytest
 
-sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
-from talking import lips, motion, voice  # noqa: E402
-from talking.rig import Rig  # noqa: E402
+sys.dont_write_bytecode = True
 
-REST = {"lean": 0.0, "lift": 0.0, "tilt": 0.0, "nod": 0.0, "wave": 0.0}
+from talking import film, lips, mouths, voice  # noqa: E402
 
-
-class Voice(unittest.TestCase):
-    def test_raw_levels_move_to_episode_time_around_music(self):
-        raw = np.tile(np.arange(1000.0), (2, 1))
-        out = voice.aired(raw, [[1.0, 2.0], [5.0, 6.0]], [0.0, 3.0], 0.0, 4.0)
-        self.assertEqual(out[0, 50], 150)
-        self.assertEqual(out[0, 200], voice.NOTHING)
-        self.assertEqual(out[0, 350], 550)
-        self.assertEqual(voice.aired(raw, [[5.0, 6.0]], [3.0], 3.2, 3.8)[1, 0], 520)
-
-    def test_bleed_is_not_speech_but_talking_at_once_is(self):
-        loud, bleed = np.zeros(200), np.full(200, -20.0)
-        self.assertFalse(voice.speaking(bleed, loud).any())
-        self.assertTrue(voice.speaking(loud - 8, loud).all())
-
-    def test_silent_person_rests(self):
-        quiet = np.full(300, -60.0)
-        poses, mouth = motion.poses(quiet, np.zeros(300), 30, 90, towards=1)
-        self.assertLess(max(abs(v) for p in poses for v in p.values()), 1e-6)
-        self.assertEqual(mouth.max(), 0)
+FPS = 30
+ENTRY = {"line": 4, "inner_line": 3, "half": 0.7, "skin": [255, 255, 255], "inside": [255, 0, 0], "mouths": [
+    {"upper": [[x, 50], [x + 10, 51], [x + 20, 50]], "lower": [[x, 50], [x + 10, 60], [x + 20, 50]], "smile": 3}
+    for x in (40, 140)]}
 
 
-class Lips(unittest.TestCase):
-    def spells(self, level):
-        shown = lips.shapes(level, np.full(len(level), -60.0), 30, len(level) * 30 // 100)
-        edges = np.flatnonzero(np.diff(shown)) + 1
-        return shown, np.diff(np.r_[0, edges, len(shown)])
-
-    def test_silence_is_a_closed_smile(self):
-        self.assertFalse(self.spells(np.full(500, -60.0))[0].any())
-
-    def test_never_flickers(self):
-        level = np.where(np.arange(1000) // 10 % 2, 0.0, -20.0)  # five syllables a second
-        shown, lengths = self.spells(level)
-        self.assertGreaterEqual(lengths[1:-1].min(), 4)
-        self.assertTrue(shown.any())
-
-    def test_short_remark_opens_once_and_on_time(self):
-        level = np.full(300, -60.0)
-        level[150:170] = 0.0
-        shown, lengths = self.spells(level)
-        opened = np.flatnonzero(shown)
-        self.assertEqual(len(opened), opened[-1] - opened[0] + 1)
-        self.assertGreaterEqual(len(opened), 8)
-        self.assertLessEqual(abs(opened[0] / 30 - 1.5), 0.1)
+def art():
+    picture = np.full((108, 192, 3), 255, np.uint8)
+    picture[90:] = (250, 250, 200)
+    picture[30:34, 45:55] = 0  # a nose
+    for m in ENTRY["mouths"]:
+        x, y = m["upper"][0]
+        picture[y - 2:y + 12, x:x + 20] = 0
+    return picture
 
 
-class Picture(unittest.TestCase):
-    def test_only_the_one_who_moves_changes(self):
-        art = np.full((720, 1280, 3), 255, np.uint8)
-        art[410:480, 426:853] = (217, 255, 252)           # the table, in BGR
-        cv2.line(art, (426, 408), (852, 408), (0, 0, 0), 4)
-        cv2.rectangle(art, (480, 200), (560, 408), (0, 0, 0), 3)
-        cv2.rectangle(art, (725, 220), (790, 408), (0, 0, 0), 3)
-        cv2.circle(art, (640, 200), 6, (0, 0, 255), -1)   # confetti
-        with tempfile.TemporaryDirectory() as tmp:
-            cv2.imwrite(f"{tmp}/art.png", art)
-            rig = Rig(f"{tmp}/art.png")
-        art = art[..., ::-1]
-        np.testing.assert_array_equal(rig.frame([REST, REST]), art)
-        change = np.abs(rig.frame([REST | {"lean": 3.0}, REST]).astype(int) - art).max(2)
-        self.assertGreater(change[200:400, 470:570].max(), 100)
-        self.assertLessEqual(change[:, 630:].max(), 1)
-        self.assertLessEqual(change[412:].max(), 1)
+def shapes(level, other=None):
+    level = np.asarray(level, float)
+    other = np.full(len(level), -60.0) if other is None else np.asarray(other, float)
+    return lips.shapes(level, other, FPS, len(level) * FPS // 100)
 
 
-if __name__ == "__main__":
-    unittest.main()
+def spells(shown):
+    edges = np.r_[0, np.flatnonzero(np.diff(shown)) + 1, len(shown)]
+    return [(shown[a], b - a) for a, b in zip(edges, edges[1:])]
+
+
+def test_raw_levels_move_to_episode_time_around_music():
+    raw = np.tile(np.arange(1000.0), (2, 1))
+    out = voice.aired(raw, [[1.0, 2.0], [5.0, 6.0]], [0.0, 3.0], 0.0, 4.0)
+    assert (out[0, 50], out[0, 200], out[0, 350]) == (150, voice.NOTHING, 550)
+    assert voice.aired(raw, [[5.0, 6.0]], [3.0], 3.2, 3.8)[1, 0] == 520
+
+
+def test_bleed_is_not_speech_but_talking_at_once_is():
+    loud, bleed = np.zeros(200), np.full(200, -20.0)
+    assert not voice.speaking(bleed, loud).any()
+    assert voice.speaking(loud - 8, loud).all()
+
+
+def test_whoever_is_silent_keeps_the_mouth_of_the_illustration():
+    assert set(shapes(np.full(500, -60.0))) == {lips.OPEN}
+    assert set(shapes(np.full(500, -25.0), np.zeros(500))) == {lips.OPEN}
+
+
+@pytest.mark.parametrize("level", [
+    np.zeros(1000), np.where(np.arange(1000) // 10 % 2, 0.0, -20.0), np.where(np.arange(1000) // 3 % 2, 0.0, -20.0)])
+def test_while_speaking_the_mouth_neither_flickers_nor_stops(level):
+    found = spells(shapes(level))[1:-1]
+    assert len(found) > 10
+    assert min(n for _, n in found) >= 4
+    assert max(n for s, n in found if s != lips.OPEN) <= 8
+    assert max(n for s, n in found if s == lips.OPEN) <= 14
+
+
+def test_a_short_remark_moves_the_mouth_on_time_and_leaves_it_as_it_was():
+    level = np.full(400, -60.0)
+    level[200:220] = 0.0
+    shown = shapes(level)
+    moved = np.flatnonzero(shown != lips.OPEN)
+    assert abs(moved[0] / FPS - 2.0) <= 0.1
+    assert len(moved) >= 7 and moved[-1] / FPS < 2.5
+    assert shown[-1] == lips.OPEN
+
+
+def test_only_the_mouths_are_drawn_and_the_open_one_is_the_original():
+    picture = art()
+    drawn = mouths.drawings(picture, ENTRY)
+    assert (drawn[lips.OPEN, lips.OPEN] == picture).all()
+    for (first, second), result in drawn.items():
+        changed = (result != picture).any(2)
+        assert changed[40:70, 30:70].any() == (first != lips.OPEN)
+        assert changed[40:70, 130:170].any() == (second != lips.OPEN)
+        changed[40:70, 30:70] = changed[40:70, 130:170] = False
+        assert not changed.any()
+    closed, half = (drawn[s, lips.OPEN][40:70, 30:70].astype(int) for s in (lips.CLOSED, lips.HALF))
+    red = lambda spot: (spot[..., 0] - spot[..., 1] > 150).any()
+    assert red(half) and not red(closed)
+
+
+def test_an_illustration_is_known_by_its_pixels(monkeypatch, tmp_path):
+    picture = art()
+    known = tmp_path / "mouths.json"
+    known.write_text(json.dumps({mouths.fingerprint(picture): ENTRY}))
+    monkeypatch.setattr(mouths, "KNOWN", known)
+    for name, more in (("a.png", {}), ("b.png", {"compress_level": 0})):
+        mouths.Image.fromarray(picture).save(tmp_path / name, **more)
+        assert mouths.find(mouths.load(tmp_path / name)) == ENTRY
+    picture[0, 0] = 0
+    with pytest.raises(mouths.Unknown, match=mouths.fingerprint(picture)):
+        mouths.find(picture)
+
+
+def test_every_known_illustration_has_what_is_needed():
+    for entry in json.loads(Path(mouths.KNOWN).read_text()).values():
+        assert ENTRY.keys() == entry.keys() and len(entry["mouths"]) == 2
+
+
+@pytest.mark.parametrize("levels, unmatched", [
+    ([np.zeros(1000), np.full(1000, -28.0)], []), ([np.zeros(1000), np.zeros(1000)], [[0, 5]])])
+def test_it_is_not_guessed_who_speaks(monkeypatch, levels, unmatched):
+    monkeypatch.setattr(voice, "levels", lambda paths: np.array(levels))
+    with pytest.raises(film.Unsure):
+        film.judge([], {"length": 10.0, "pieces": [[0, 10]], "starts": [0], "unmatched": unmatched})
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_a_film_is_silent_fits_the_sequence_and_is_used_again(monkeypatch, tmp_path):
+    from videocut import timeline
+    known, picture = tmp_path / "mouths.json", tmp_path / "art.png"
+    known.write_text(json.dumps({mouths.fingerprint(art()): ENTRY}))
+    monkeypatch.setattr(mouths, "KNOWN", known)
+    mouths.Image.fromarray(art()).save(picture)
+    level = np.where(np.arange(300) < 150, 0.0, -60.0)
+    monkeypatch.setattr(voice, "levels", lambda paths: np.array([level, level[::-1]]))
+    monkeypatch.setattr(film.truth, "recover", lambda *a: {"length": 3.0, "pieces": [[0, 3]], "starts": [0], "unmatched": []})
+    sound = tmp_path / "e.mp3"
+    sound.write_bytes(b"")
+    make = lambda end: film.make(picture, sound, [], None, end, tmp_path, "film")
+    out = make(2.51)
+    kinds, length = timeline.probe(out)
+    assert set(kinds) == {"video"} and timeline.video_format(kinds["video"]) == (1920, 1080, "60")
+    assert 2.51 <= length < 2.6
+    before = out.stat().st_mtime_ns
+    assert make(2.51) == out and out.stat().st_mtime_ns == before
+    assert make(2.0) != out
+    assert not list(tmp_path.glob(".talking-*"))

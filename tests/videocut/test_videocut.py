@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -358,6 +359,38 @@ def test_a_video_without_stream_length_still_renders(monkeypatch, tmp_path):
     assert Fraction(asset.get("duration").rstrip("s")) == Fraction(60 * 1001, 30000)
 
 
+def test_a_film_takes_the_place_of_the_still_background(monkeypatch, tmp_path):
+    sound = {"codec_type": "audio", "channels": 2, "sample_rate": "48000"}
+    monkeypatch.setattr(timeline, "probe", lambda p: (
+        {"audio": sound} if Path(p).suffix == ".mp3" else {"video": stream(rate="60/1", nb_frames="3600")}, 60.0))
+    monkeypatch.setattr(timeline, "image_size", lambda p: (1280, 720))
+    placement = {"end": 60.0, "chapters": [], "captions": [], "media": []}
+    text = timeline.render("N", placement, "e.mp3", "bg.png", tmp_path, "film.mp4")
+    root = ET.fromstring(re.sub("<!DOCTYPE.*?>", "", text))
+    clip = root.find(".//spine")[0][0]
+    assert (clip.tag, clip.get("lane"), clip.get("offset"), clip.get("duration")) == ("asset-clip", "1", "0s", "360000/6000s")
+    assert "film.mp4" in text and "bg.png" not in text
+    (tmp_path / "x.fcpxml").write_text(text)
+    assert compare.load(tmp_path / "x.fcpxml")["media"] == []
+
+
+def test_without_mouths_the_background_stays_still(monkeypatch, tmp_path):
+    materials.Image.new("RGB", (1280, 720)).save(tmp_path / "bg.png")
+    monkeypatch.setenv("MP3_DIR", str(tmp_path))
+    args = SimpleNamespace(still_background=False, episode="1", out=tmp_path)
+    moving, problem = cli.film(args, None, 10.0, tmp_path / "bg.png")  # no raw tracks
+    assert moving is None and "静止画" in problem
+    folder = tmp_path / "1.logicx" / "Media" / "Audio Files"
+    folder.mkdir(parents=True)
+    for name in ("katsuma #01.aif", "kotsuru #01.aif"):
+        (folder / name).touch()
+    (tmp_path / "1.mp3").touch()
+    moving, problem = cli.film(args, None, 10.0, tmp_path / "bg.png")  # an illustration that is not known
+    assert moving is None and "口の位置" in problem
+    args.still_background = True
+    assert cli.film(args, None, 10.0, tmp_path / "bg.png") == (None, None)
+
+
 def test_a_shot_stays_inside_its_usable_part():
     item = scene("a", "view", usable=((0, 3.98), (6, 10)))
     assert place.within(item, 0, 4) == 6
@@ -391,6 +424,24 @@ def test_a_video_that_is_almost_16_9_is_rendered_at_full_size(tmp_path):
     preview.render(placement, tmp_path / "a.wav", tmp_path / "bg.png", tmp_path, tmp_path / "out.mp4", tmp_path / "work")
     parts = [timeline.probe(p)[0]["video"] for p in (tmp_path / "work").glob("part*.mp4")]
     assert len(parts) == 3 and {(v["width"], v["height"]) for v in parts} == {(1280, 720)}
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and sys.platform == "darwin"), reason="needs ffmpeg and macOS")
+def test_the_preview_shows_the_film_at_the_right_time(tmp_path):
+    run = lambda *a: subprocess.run(["ffmpeg", "-v", "error", *a], check=True, capture_output=True).stdout
+    # It gets brighter by the second.
+    run("-f", "lavfi", "-i", "color=black:size=1920x1080:rate=60:duration=4", "-vf", "geq=lum='40+40*floor(T)':cb=128:cr=128",
+        "-pix_fmt", "yuv420p", str(tmp_path / "film.mp4"))
+    run("-f", "lavfi", "-i", "sine=duration=4", str(tmp_path / "a.wav"))
+    materials.Image.new("RGB", (1280, 720)).save(tmp_path / "bg.png")
+    materials.Image.new("RGB", (900, 900), "white").save(tmp_path / "p.png")
+    placement = {"end": 4.0, "chapters": [], "captions": [], "media": [{"start": 1.0, "end": 2.0, "file": "p.png"}]}
+    preview.render(placement, tmp_path / "a.wav", tmp_path / "bg.png", tmp_path, tmp_path / "out.mp4", tmp_path / "work",
+                   tmp_path / "film.mp4")
+    for second in range(4):
+        got = run("-ss", str(second + 0.5), "-i", str(tmp_path / "out.mp4"), "-frames:v", "1", "-vf",
+                  "extractplanes=y,crop=8:8:0:0", "-f", "rawvideo", "-")
+        assert abs(got[0] - (40 + 40 * second)) < 4
 
 
 def test_short_captions_can_be_compared():
