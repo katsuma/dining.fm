@@ -38,7 +38,10 @@ const SNAPSHOT_QUERY = `
   SELECT
     e.id,
     e.title,
-    e.published_at AS "publishedAt",
+    -- published_at is a timestamp without time zone holding UTC (as Prisma
+    -- wrote and read it). Format it here: pg would read it in the local
+    -- time zone of the machine running the release.
+    to_char(e.published_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "publishedAt",
     e.duration,
     e.image_url AS "imageUrl",
     e.description,
@@ -64,7 +67,7 @@ const SNAPSHOT_QUERY = `
   ORDER BY e.id DESC
 `;
 
-type Row = Omit<SnapshotEpisode, "publishedAt"> & { publishedAt: Date };
+type Row = SnapshotEpisode;
 
 function option(args: string[], name: string, fallback: string): string {
   const index = args.indexOf(name);
@@ -104,7 +107,7 @@ export async function fetchSnapshot(
       episodes: rows.map((row) => ({
         id: row.id,
         title: row.title,
-        publishedAt: row.publishedAt.toISOString(),
+        publishedAt: row.publishedAt,
         duration: row.duration,
         imageUrl: row.imageUrl,
         description: row.description,

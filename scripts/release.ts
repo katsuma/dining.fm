@@ -23,6 +23,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 
@@ -41,6 +42,10 @@ const FEED_URL = "https://anchor.fm/s/d89790f4/podcast/rss";
 const NEXT_SNAPSHOT_PATH = "data/episodes.next.json";
 const PREVIOUS_SNAPSHOT_PATH = "data/episodes.prev.json";
 const OUTPUT_DIR = ".vercel/output";
+// Written into the build so the release can tell its own deployment apart
+// from an older one still on the domain (e.g. after a rollback), even when
+// no episode changed.
+const RELEASE_MARKER_PATH = "/release.json";
 // Values of these variables are public and expected in the output.
 const PUBLIC_ENV_KEYS = new Set(["BASE_URL"]);
 
@@ -296,12 +301,29 @@ async function fetchStatus(
 }
 
 // 5. The production domain serves the new build.
+function writeReleaseMarker(snapshot: Snapshot, commit: string): string {
+  const id = randomUUID();
+  writeFileSync(
+    `${OUTPUT_DIR}/static${RELEASE_MARKER_PATH}`,
+    JSON.stringify({
+      id,
+      commit,
+      snapshotGeneratedAt: snapshot.generatedAt,
+      episodes: snapshot.episodes.length,
+    }) + "\n"
+  );
+  return id;
+}
+
 async function checkProduction(
   snapshot: Snapshot,
+  releaseId: string,
   deploymentUrl: string
 ): Promise<void> {
   const newest = snapshot.episodes[0];
   const checks: [string, number, string?][] = [
+    // First: this very build is on the domain, not an older deployment.
+    [RELEASE_MARKER_PATH, 200, `"id":"${releaseId}"`],
     ["/", 200, `/episodes/${newest.id}"`],
     [`/episodes/${newest.id}`, 200, `${PRODUCTION_URL}/episodes/${newest.id}"`],
     ["/episodes/page/2", 200],
@@ -344,7 +366,7 @@ async function main(args: string[]): Promise<void> {
   }
 
   step("1/5 Checking the checkout");
-  checkGit(skipGit);
+  const commit = checkGit(skipGit);
 
   step("2/5 Making the episode snapshot (one database query)");
   const { next, previous } = await makeSnapshot(skipFeed);
@@ -352,6 +374,7 @@ async function main(args: string[]): Promise<void> {
   step("3/5 Building for production");
   build();
   checkOutput(next);
+  const releaseId = writeReleaseMarker(next, commit);
 
   step("4/5 Summary");
   summarize(next, previous);
@@ -381,7 +404,7 @@ async function main(args: string[]): Promise<void> {
   }
   renameSync(NEXT_SNAPSHOT_PATH, FULL_SNAPSHOT_PATH);
 
-  await checkProduction(next, deploymentUrl);
+  await checkProduction(next, releaseId, deploymentUrl);
   console.log("\nReleased.");
 }
 
