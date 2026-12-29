@@ -38,7 +38,7 @@ def blur(x, seconds):
     return np.convolve(np.pad(x, n, mode="edge"), kernel / kernel.sum(), "valid")
 
 
-def _runs(mask):
+def runs(mask):
     edges = np.flatnonzero(np.diff(np.r_[0, mask.astype(int), 0]))
     return list(zip(edges[::2], edges[1::2]))
 
@@ -46,10 +46,10 @@ def _runs(mask):
 def speaking(level, other):
     """Whether this person speaks, per HOP. Both may at once."""
     own = (level > SPEECH) & (level > other - BLEED)
-    for a, b in _runs(~own):
+    for a, b in runs(~own):
         if 0 < a and b < len(own) and (b - a) * HOP < GAP:
             own[a:b] = True
-    for a, b in _runs(own):
+    for a, b in runs(own):
         if (b - a) * HOP < BLIP:
             own[a:b] = False
     return own

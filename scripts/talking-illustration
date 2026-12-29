@@ -6,8 +6,9 @@
 #   "opencv-python-headless>=4.10",
 # ]
 # ///
-"""Animate the background illustration: whoever speaks moves a little. A prototype.
+"""Animate the background illustration: whoever speaks moves their mouth, or a little more. A prototype.
 
+    scripts/talking-illustration 203 --end 120 --style lips  --out c.mp4
     scripts/talking-illustration 203 --end 120 --style move  --out a.mp4
     scripts/talking-illustration 203 --end 120 --style mouth --out b.mp4
 
@@ -42,8 +43,8 @@ def setting(name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("episode")
-    parser.add_argument("--style", choices=("move", "mouth"), default="mouth",
-                        help="move: body and head only; mouth: the mouth as well")
+    parser.add_argument("--style", choices=("lips", "move", "mouth"), default="lips",
+                        help="lips: only the mouth, in three drawings; move: only body and head; mouth: all of them")
     parser.add_argument("--start", type=float, default=0.0, help="second of the episode")
     parser.add_argument("--end", type=float, help="second of the episode; its end if not given")
     parser.add_argument("--fps", type=int, default=30)
@@ -57,7 +58,7 @@ def main():
     import cv2
     from autocut import truth
     from autocut.tracks import find_tracks
-    from talking import motion, voice
+    from talking import lips, motion, voice
     from talking.rig import SIZE, Rig
 
     cv2.setNumThreads(1)
@@ -70,13 +71,25 @@ def main():
         sys.exit("--start must come before --end")
     levels = voice.aired(voice.levels(tracks), found["pieces"], found["starts"], args.start, end)
     frames = int((end - args.start) * args.fps)
-    people = [motion.poses(levels[k], levels[1 - k], args.fps, frames, towards=1 - 2 * k, seed=0.4 * k) for k in (0, 1)]
 
-    def draw(n):
-        mouths = [p[1][n] for p in people] if args.style == "mouth" else None
-        return rig.frame([p[0][n] for p in people], mouths).tobytes()
+    if args.style == "lips":
+        drawings = {pair: art.tobytes() for pair, art in rig.drawings().items()}
+        said = [lips.shapes(levels[k], levels[1 - k], args.fps, frames) for k in (0, 1)]
+
+        def draw(n):
+            return drawings[said[0][n], said[1][n]]
+    else:
+        people = [motion.poses(levels[k], levels[1 - k], args.fps, frames, towards=1 - 2 * k, seed=0.4 * k)
+                  for k in (0, 1)]
+
+        def draw(n):
+            mouths = [p[1][n] for p in people] if args.style == "mouth" else None
+            return rig.frame([p[0][n] for p in people], mouths).tobytes()
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    # Where nothing moves, the compression itself would show as a flicker at every keyframe; still pictures are
+    # small even at a high quality.
+    quality = "4" if args.style == "lips" else "16"
     began = time.time()
     with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=".talking-") as tmp:
         made = Path(tmp) / "video.mp4"
@@ -84,7 +97,7 @@ def main():
             ["ffmpeg", "-v", "error", "-nostdin", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % SIZE,
              "-r", str(args.fps), "-i", "pipe:0", "-ss", str(args.start), "-t", str(frames / args.fps), "-i", str(mp3),
              "-map", "0:v", "-map", "1:a", "-vf", "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p",
-             "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-colorspace", "bt709", "-color_primaries", "bt709",
+             "-c:v", "libx264", "-preset", "medium", "-crf", quality, "-colorspace", "bt709", "-color_primaries", "bt709",
              "-color_trc", "bt709", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(made)],
             stdin=subprocess.PIPE)
         with ThreadPoolExecutor(4) as pool:

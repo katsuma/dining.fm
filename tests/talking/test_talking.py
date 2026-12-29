@@ -10,7 +10,7 @@ import numpy as np
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "lib"))
-from talking import motion, voice  # noqa: E402
+from talking import lips, motion, voice  # noqa: E402
 from talking.rig import Rig  # noqa: E402
 
 REST = {"lean": 0.0, "lift": 0.0, "tilt": 0.0, "nod": 0.0, "wave": 0.0}
@@ -35,6 +35,31 @@ class Voice(unittest.TestCase):
         poses, mouth = motion.poses(quiet, np.zeros(300), 30, 90, towards=1)
         self.assertLess(max(abs(v) for p in poses for v in p.values()), 1e-6)
         self.assertEqual(mouth.max(), 0)
+
+
+class Lips(unittest.TestCase):
+    def spells(self, level):
+        shown = lips.shapes(level, np.full(len(level), -60.0), 30, len(level) * 30 // 100)
+        edges = np.flatnonzero(np.diff(shown)) + 1
+        return shown, np.diff(np.r_[0, edges, len(shown)])
+
+    def test_silence_is_a_closed_smile(self):
+        self.assertFalse(self.spells(np.full(500, -60.0))[0].any())
+
+    def test_never_flickers(self):
+        level = np.where(np.arange(1000) // 10 % 2, 0.0, -20.0)  # five syllables a second
+        shown, lengths = self.spells(level)
+        self.assertGreaterEqual(lengths[1:-1].min(), 4)
+        self.assertTrue(shown.any())
+
+    def test_short_remark_opens_once_and_on_time(self):
+        level = np.full(300, -60.0)
+        level[150:170] = 0.0
+        shown, lengths = self.spells(level)
+        opened = np.flatnonzero(shown)
+        self.assertEqual(len(opened), opened[-1] - opened[0] + 1)
+        self.assertGreaterEqual(len(opened), 8)
+        self.assertLessEqual(abs(opened[0] / 30 - 1.5), 0.1)
 
 
 class Picture(unittest.TestCase):

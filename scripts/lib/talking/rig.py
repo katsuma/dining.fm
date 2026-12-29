@@ -16,6 +16,7 @@ BOX = (420, 170, 440, 320)  # x, y, width, height of what is drawn
 UP = 4                      # everything is bent at this many times the size
 MIDDLE = 646                # the white between the two people
 LINE = 3.8                  # width of the pen
+INNER = 2.8                 # the same around the open mouths, where it is a little thinner
 TALL = 200.0                # height above the table at which the body moves in full
 CORAL = (255, 131, 104)
 
@@ -79,11 +80,11 @@ class Rig:
         self.picture = picture[..., ::-1].copy()
         x, y, w, h = BOX
         self.still = self.picture[y:y + h, x:x + w]
-        confetti, mouths = self._parts()
+        confetti, self.erased = self._parts()
         people = self.still.copy()
         people[confetti] = 255
         self.people = _whole(_enlarge(people))
-        people[mouths] = 255
+        people[self.erased[0] | self.erased[1]] = 255
         self.mouthless = _whole(_enlarge(people))
         alone = np.full_like(self.still, 255)
         alone[confetti] = self.still[confetti]
@@ -98,7 +99,7 @@ class Rig:
         self.hands = [self._weight(p["hand"], 2, 16) * np.clip(above / 25, 0, 1) for p in PEOPLE]
 
     def _parts(self):
-        """Masks of the confetti, and of the two mouths, in the box."""
+        """Mask of the confetti and one of each mouth, in the box."""
         ink = (self.still.min(2) < 255).astype(np.uint8)
         _, label, stats, centre = cv2.connectedComponentsWithStats(ink, connectivity=8)
         biggest = 1 + int(stats[1:, cv2.CC_STAT_AREA].argmax())
@@ -109,11 +110,13 @@ class Rig:
             inside = any(cv2.pointPolygonTest(head, tuple(map(float, centre[k] + shift)), False) >= 0 for head in heads)
             if k != biggest and not inside:
                 confetti |= label == k
-        mouths = np.zeros(ink.shape, np.uint8)
+        mouths = []
         for p in PEOPLE:
+            mouth = np.zeros(ink.shape, np.uint8)
             outline = np.vstack([p["upper"], p["lower"][::-1]]) - shift
-            cv2.fillPoly(mouths, [np.round(outline).astype(np.int32)], 1)
-        return confetti, cv2.dilate(mouths, np.ones((3, 3), np.uint8), iterations=3) > 0
+            cv2.fillPoly(mouth, [np.round(outline).astype(np.int32)], 1)
+            mouths.append(cv2.dilate(mouth, np.ones((3, 3), np.uint8), iterations=3) > 0)
+        return confetti, mouths
 
     def _table(self):
         """Upper edge of the table as a function of x."""
@@ -139,7 +142,24 @@ class Rig:
         t = np.clip((cv2.distanceTransform(away, cv2.DIST_L2, 5) / UP - spare) / fade, 0, 1)
         return (1 - t * t * (3 - 2 * t)).astype(np.float32)
 
-    def _mouth(self, canvas, person, opening):
+    def drawings(self, half=0.7):
+        """{(left, right): picture} for every pair of mouths of lips.py. Only the mouths differ from the
+        illustration, and the open ones are its own."""
+        x, y, w, h = BOX
+        out = {}
+        for pair in np.ndindex(3, 3):
+            art = self.still.copy()
+            for person, erased, shape in zip(PEOPLE, self.erased, pair):
+                if shape < 2:
+                    art[erased] = 255
+                    canvas = np.full((h * UP, w * UP, 3), 255, np.uint8)
+                    self._mouth(canvas, person, (0.0, half)[shape], (LINE, INNER)[shape])
+                    art = np.minimum(art, _shrink(canvas))
+            out[pair] = self.picture.copy()
+            out[pair][y:y + h, x:x + w] = art
+        return out
+
+    def _mouth(self, canvas, person, opening, width=None):
         """Draw a mouth: 0 is a closed smile, 1 the one of the illustration."""
         upper, lower = _curve(person["upper"]), _curve(person["lower"])
         t = np.linspace(0, 1, len(upper))[:, None]
@@ -153,7 +173,7 @@ class Rig:
         points = np.round((ring - BOX[:2]) * UP * 16 - 8).astype(np.int32)
         cv2.fillPoly(canvas, [points], CORAL, cv2.LINE_AA, 4)
         # A thinner line while half open, or the inside of the mouth would not be seen at all.
-        width = LINE - 1.4 * max(0.0, 4 * opening * (1 - opening))
+        width = width or LINE - 1.4 * max(0.0, 4 * opening * (1 - opening))
         cv2.polylines(canvas, [points], True, (0, 0, 0), round(width * UP), cv2.LINE_AA, 4)
 
     def frame(self, poses, mouths=None):
