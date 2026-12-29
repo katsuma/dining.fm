@@ -93,7 +93,8 @@ def describe(items):
     """A line per item."""
     out = []
     for i in items:
-        kind = f"動画{i['length']}秒 usable={i['usable']}" if i["video"] else "写真"
+        usable = [[round(t, 1) for t in u] for u in i["usable"]]
+        kind = f"動画{i['length']:.1f}秒 usable={usable}" if i["video"] else "写真"
         out.append(f"{i['file']} | {kind} | faces={i['faces']} | place={i['place']} | {i['what']} | {i['mood']}")
     return "\n".join(out)
 
@@ -102,7 +103,7 @@ def within(item, src, length):
     """A start that keeps `length` seconds inside a usable stretch near `src`, or None."""
     if not item["video"]:
         return 0.0
-    fits = [(a, b) for a, b in item["usable"] if b - a >= length - 0.05]
+    fits = [(a, b) for a, b in item["usable"] if b - a >= length - 1e-6]
     if not fits:
         return None
     return round(min((min(max(src, a), b - length) for a, b in fits), key=lambda s: abs(s - src)), 3)

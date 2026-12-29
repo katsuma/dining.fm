@@ -29,13 +29,16 @@ def load(path):
                 src = seconds(clip.get("start")) - seconds(asset.get("start")) if clip.tag == "asset-clip" else None
                 media.append(span | {"file": asset.get("name"), "src": src})
 
-    for clip in root.find(".//spine")[0]:
-        if clip.tag == "spine":
-            for inner in clip:
-                if inner.tag != "transition":
-                    visit(inner, seconds(clip.get("offset")) + seconds(inner.get("offset")))
-        elif clip.get("lane"):
-            visit(clip, seconds(clip.get("offset")))
+    for main in root.find(".//spine"):  # several clips if the audio was cut
+        shift = seconds(main.get("offset")) - seconds(main.get("start"))  # offsets inside count from the clip's own start
+        for clip in main:
+            start = shift + seconds(clip.get("offset"))
+            if clip.tag == "spine":
+                for inner in clip:
+                    if inner.tag != "transition":
+                        visit(inner, start + seconds(inner.get("offset")))
+            elif clip.get("lane"):
+                visit(clip, start)
     return {"media": media, "captions": captions}
 
 

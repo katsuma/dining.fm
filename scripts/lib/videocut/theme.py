@@ -121,6 +121,11 @@ def slots(info, lively=6.0):
     return out
 
 
+def until(slots, end):
+    """The slots before `end`, the last one cut there unless too little is left of it."""
+    return [(a, min(b, end)) for a, b in slots if min(b, end) - a >= 1]
+
+
 def even(span):
     """Shots of equal length over the whole theme."""
     a, b = span

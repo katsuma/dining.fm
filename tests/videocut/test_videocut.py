@@ -2,6 +2,8 @@
 
 import importlib.util
 import re
+import shutil
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from fractions import Fraction
@@ -15,7 +17,7 @@ SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS / "lib"))
 sys.dont_write_bytecode = True
 
-from videocut import materials, montage, place, spec, theme, timeline  # noqa: E402
+from videocut import compare, materials, montage, place, preview, spec, theme, timeline  # noqa: E402
 from videocut.speech import Speech, clock  # noqa: E402
 
 loader = SourceFileLoader("video_rough_cut", str(SCRIPTS / "video-rough-cut"))
@@ -290,3 +292,61 @@ def test_everything_lies_on_the_frame_grid_and_formats_are_declared(monkeypatch,
         for key in ("offset", "duration"):
             assert (Fraction(clip.get(key).rstrip("s")) * 60).denominator == 1
     assert [c.get("srcFrameRate") for c in root.iter("conform-rate")] == ["29.97"]
+
+
+def test_a_clip_never_runs_past_its_last_frame(monkeypatch, tmp_path):
+    sound = {"codec_type": "audio", "channels": 2, "sample_rate": "48000"}
+    monkeypatch.setattr(timeline, "probe", lambda p: ({"video": stream(nb_frames="299"), "audio": sound}, 60.0))
+    monkeypatch.setattr(timeline, "image_size", lambda p: (1600, 900))
+    length = timeline.video_length("a.mp4")
+    assert length == pytest.approx(299 * 1001 / 30000)
+
+    def source(src):
+        placement = {"end": 60.0, "chapters": [], "captions": [], "media": [{"start": 2, "end": 6, "file": "a.mp4", "src": src}]}
+        root = ET.fromstring(re.sub("<!DOCTYPE.*?>", "", timeline.render("N", placement, "e.mp3", "bg.png", tmp_path)))
+        return next(Fraction(c.get("start").rstrip("s")) for c in root.iter("asset-clip") if c.get("name") == "a")
+    for k in range(40):  # wherever rounding falls
+        assert source(length - 4 - k / 1000) + 4 <= Fraction(299 * 1001, 30000)
+    with pytest.raises(ValueError):
+        source(length - 3.5)
+
+
+def test_the_length_of_the_file_is_used_if_the_stream_has_none():
+    bare = {k: v for k, v in stream().items() if k != "nb_frames"}
+    assert timeline.frame_count(bare, 10.01) == 300
+    assert timeline.frame_count(bare | {"duration": "5.005"}, 10.01) == 150
+
+
+def test_a_shot_stays_inside_its_usable_part():
+    item = scene("a", "view", usable=((0, 3.98), (6, 10)))
+    assert place.within(item, 0, 4) == 6
+    assert place.within(item, 0, 4.02) is None
+    assert place.within(item, 3, 3) == pytest.approx(0.98)
+
+
+def test_shots_of_the_theme_end_with_the_episode_range():
+    assert theme.until(SLOTS, 100) == SLOTS
+    assert theme.until(SLOTS, 13.5) == [(10, 12), (12, 13.5)]
+    assert theme.until(SLOTS, 12.5) == [(10, 12)] and theme.until(SLOTS, 5) == []
+
+
+def test_items_on_every_part_of_a_cut_audio_are_compared(tmp_path):
+    photo = '<video ref="p" lane="2" offset="{}s" duration="4s"/>'
+    path = tmp_path / "x.fcpxml"
+    path.write_text(f'''<fcpxml><resources><asset id="p" name="photo"/></resources><spine>
+        <asset-clip offset="0s" duration="10s">{photo.format(3)}</asset-clip>
+        <asset-clip offset="10s" start="25s" duration="10s">{photo.format(27)}
+          <spine lane="2" offset="30s">{photo.format(1).replace(' lane="2"', "")}</spine></asset-clip></spine></fcpxml>''')
+    assert [m["start"] for m in compare.load(path)["media"]] == [3, 12, 16]
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe") and sys.platform == "darwin"), reason="needs ffmpeg and macOS")
+def test_a_video_that_is_almost_16_9_is_rendered_at_full_size(tmp_path):
+    run = lambda *a: subprocess.run(["ffmpeg", "-v", "error", *a], check=True)
+    run("-f", "lavfi", "-i", "testsrc=size=1920x1076:rate=30:duration=1", "-pix_fmt", "yuv420p", str(tmp_path / "a.mp4"))
+    run("-f", "lavfi", "-i", "sine=duration=2", str(tmp_path / "a.wav"))
+    materials.Image.new("RGB", (1280, 720)).save(tmp_path / "bg.png")
+    placement = {"end": 1.0, "chapters": [], "captions": [], "media": [{"start": 0.2, "end": 0.8, "file": "a.mp4", "src": 0.1}]}
+    preview.render(placement, tmp_path / "a.wav", tmp_path / "bg.png", tmp_path, tmp_path / "out.mp4", tmp_path / "work")
+    parts = [timeline.probe(p)[0]["video"] for p in (tmp_path / "work").glob("part*.mp4")]
+    assert len(parts) == 3 and {(v["width"], v["height"]) for v in parts} == {(1280, 720)}

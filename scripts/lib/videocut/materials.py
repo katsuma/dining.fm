@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from .ask import ask
-from .timeline import VIDEO, probe
+from .timeline import VIDEO, video_length
 
 FONT = "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc"
 TILE, COLUMNS, MOST = (400, 225), 4, 28  # stills of one video, on one sheet
@@ -222,15 +222,15 @@ def scan(paths, cache_dir, model, log):
     """[{file, video, length, what, usable, faces, mood, focus}], one per path."""
     def look(path):
         video = path.suffix.lower() in VIDEO
-        length = probe(path)[1] if video else 0
+        length = video_length(path) if video else 0
         kept = _kept(cache_dir, path, "", lambda: _sheet(path, _evenly(length)) if video else _picture(path))
-        return {"file": path.name, "video": video, "length": round(length, 1), "look": kept}
+        return {"file": path.name, "video": video, "length": length, "look": kept}
 
     items = [look(p) for p in paths]  # one video at a time
     log(f"{len(items)} photos and videos")
 
     def describe(batch):
-        listing = "\n".join(f'{i["file"]}: ' + (f'動画 {i["length"]}秒' if i["video"] else "写真") for i in batch)
+        listing = "\n".join(f'{i["file"]}: ' + (f'動画 {i["length"]:.1f}秒' if i["video"] else "写真") for i in batch)
 
         def read(answer):
             got = {a["file"]: a for a in answer["items"]}

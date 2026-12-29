@@ -75,7 +75,7 @@ def render(placement, audio, background, media_dir, out, work):
             path = Path(media_dir) / shown[0]["file"]
             w, h, _ = video_format(probe(path)[0]["video"])
             source, graph = ["-ss", at, "-i", path, "-i", picture], f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,fps={FPS},setsar=1"
-            if abs(w / h - W / H) > 0.01:  # the background shows beside it
+            if w * H != h * W:  # the background shows beside it, and every part has the same size
                 source += ["-loop", 1, "-framerate", 1, "-i", ground]
                 graph += f"[s];[2:v][s]overlay=(W-w)/2:(H-h)/2:eof_action=repeat,fps={FPS}"
             source += ["-filter_complex", graph + "[v];[v][1:v]overlay,format=yuv420p"]

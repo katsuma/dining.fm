@@ -256,8 +256,8 @@ def make(args):
     if fill and len(names) < FEW:
         problems.append(f"使える素材が{len(names)}個しかないため、ほとんどの時間は背景だけになります")
     speech, span, beats = timed("speech", hear, args, problems)
-    slots = theme.slots(beats) if beats else theme.even(span) if span else []
-    lengths = {n: timeline.probe(args.media / n)[1] for n in names if spec.is_video(n)}
+    slots = theme.until(theme.slots(beats) if beats else theme.even(span) if span else [], speech.end)
+    lengths = {n: timeline.video_length(args.media / n) for n in names if spec.is_video(n)}
     fixed, unclear = spec.resolve(wishes, speech, lengths, slots)
     problems += wishes["problems"] + unclear
     fixed["theme"] = montage.theme_fixed(fixed["theme"], slots, fill, problems)

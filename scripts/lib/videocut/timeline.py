@@ -7,6 +7,7 @@ connected to it on its own lane, so each item can be moved or deleted alone.
 import json
 import subprocess
 from fractions import Fraction
+from math import floor
 from pathlib import Path
 from urllib.parse import quote
 from xml.sax.saxutils import escape, quoteattr
@@ -66,6 +67,18 @@ def video_format(stream):
     rate = Fraction(stream["r_frame_rate"])
     name = min(RATES, key=lambda k: abs(RATES[k] - rate))
     return (w, h, name) if abs(RATES[name] - rate) < 0.01 else None
+
+
+def frame_count(stream, length):
+    """Frames of a video; some files only tell the length of the whole file."""
+    return int(stream.get("nb_frames") or float(stream.get("duration") or length) * RATES[video_format(stream)[2]])
+
+
+def video_length(path):
+    """Seconds of picture in a video, which may be a little less than the file's length."""
+    kinds, length = probe(path)
+    stream = kinds["video"]
+    return float(frame_count(stream, length) / RATES[video_format(stream)[2]])
 
 
 def unusable(path):
@@ -128,7 +141,7 @@ def render(name, placement, audio, background, media_dir):
     def video(path):
         if path not in ids:
             i = ids[path] = f"a{len(ids) + 1}"
-            kinds, _ = probe(path)
+            kinds, length = probe(path)
             v, a = kinds["video"], kinds.get("audio")
             shape = video_format(v)
             if not shape:
@@ -140,7 +153,7 @@ def render(name, placement, audio, background, media_dir):
                 formats.append(f'<format id="{shapes[shape]}" {known}frameDuration="{_time(step)}" width="{shape[0]}" '
                                f'height="{shape[1]}" colorSpace="1-1-1 (Rec. 709)"/>\n')
             code = v.get("tags", {}).get("timecode", "00:00:00:00")
-            frames = int(v.get("nb_frames") or float(v["duration"]) * RATES[shape[2]])
+            frames = frame_count(v, length)
             start = timecode_frames(code, float(RATES[shape[2]])) * step
             sound = (f'hasAudio="1" audioSources="1" audioChannels="{a["channels"]}" audioRate="{a["sample_rate"]}" '
                      if a else "")
@@ -162,8 +175,10 @@ def render(name, placement, audio, background, media_dir):
         if path.suffix.lower() in VIDEO:
             i, start, step, drop, frames, has_audio, shape = video(path)
             first = round(Fraction(m["src"]) / step)
-            if (first * step) + Fraction(frame(m["end"]) - frame(m["start"]), FPS) > frames * step:
+            last = floor(frames - Fraction(frame(m["end"]) - frame(m["start"]), FPS) / step)
+            if last < 0 or first > last + 2:  # up to two frames come from rounding
                 raise ValueError(f"{path.name}: {m['src']}s is too late for this clip")
+            first = min(first, last)
             clips.append(f'<asset-clip ref="{i}" {head} start="{_time(start + first * step)}" duration="{span}" '
                          f'format="{shapes[shape]}" tcFormat="{"DF" if drop else "NDF"}" audioRole="dialogue">'
                          + (f'<conform-rate srcFrameRate="{shape[2]}"/>' if shape[2] != "60" else "") +
