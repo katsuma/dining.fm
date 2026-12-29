@@ -155,12 +155,26 @@ def test_what_cannot_be_told_apart_does_not_float(seed):
         drift.lift(scattered()[0], [seed])
 
 
+TURNS = np.where(np.arange(1000) < 500, 0.0, -28.0)
+
+
+def judged(levels, unmatched=()):
+    found = {"length": 10.0, "pieces": [[0, 10]], "starts": [0], "unmatched": list(unmatched)}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(voice, "levels", lambda paths: np.array(levels))
+        return film.judge([], found)
+
+
+def test_talking_at_once_now_and_then_is_no_reason_to_give_up():
+    judged([TURNS, np.where((np.arange(1000) >= 400), 0.0, -28.0)])
+
+
 @pytest.mark.parametrize("levels, unmatched", [
-    ([np.zeros(1000), np.full(1000, -28.0)], []), ([np.zeros(1000), np.zeros(1000)], [[0, 5]])])
-def test_it_is_not_guessed_who_speaks(monkeypatch, levels, unmatched):
-    monkeypatch.setattr(voice, "levels", lambda paths: np.array(levels))
+    ([TURNS, TURNS], []), ([TURNS, TURNS[::-1] * 0.3], []),  # the same sound, and bleed that is only 8 dB lower
+    ([np.zeros(1000), np.full(1000, -28.0)], []), ([TURNS, TURNS[::-1]], [[0, 5]])])
+def test_it_is_not_guessed_who_speaks(levels, unmatched):
     with pytest.raises(film.Unsure):
-        film.judge([], {"length": 10.0, "pieces": [[0, 10]], "starts": [0], "unmatched": unmatched})
+        judged(levels, unmatched)
 
 
 @pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")

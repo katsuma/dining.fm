@@ -14,7 +14,9 @@ from . import drift, lips, mouths, voice
 
 SIZE = (1920, 1080)
 DRAWN, FPS = 30, 60  # how often anything may change, and the frame rate of the sequence in Final Cut
-LEAST = 0.01         # share of the episode that each of the two speaks at least
+LEAST = 0.01         # share of the episode that each of the two speaks alone at least
+ALONE = 0.4          # share of all speech that is of one person alone at least: about 0.7 is usual, and below 0.15
+                     # both microphones hear both people alike
 MATCHED = 0.7        # share of the episode that is found in the raw tracks at least
 VERSION = 2          # raise when the result changes, or videos made before are used again
 
@@ -28,8 +30,9 @@ def judge(track_paths, found):
     if sum(b - a for a, b in found["unmatched"]) > (1 - MATCHED) * found["length"]:
         raise Unsure("録音と照らし合わせられない区間が多すぎます")
     levels = voice.aired(voice.levels(track_paths), found["pieces"], found["starts"], 0, found["length"])
-    share = [voice.speaking(levels[k], levels[1 - k]).mean() for k in (0, 1)]
-    if min(share) < LEAST:
+    first, second = (voice.speaking(levels[k], levels[1 - k]) for k in (0, 1))
+    alone = [(first & ~second).mean(), (second & ~first).mean()]
+    if min(alone) < LEAST or sum(alone) < ALONE * (first | second).mean():
         raise Unsure("2人の声を聞き分けられません")
     return levels
 
