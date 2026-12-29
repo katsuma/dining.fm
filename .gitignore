@@ -7,6 +7,8 @@
 
 .env
 .env.development.local
+# Also what `vercel link` adds; listed so that it does not change this file.
+.env*
 .well-known/
 
 # Python

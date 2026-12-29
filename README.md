@@ -107,8 +107,14 @@ Vercel CLI in this checkout:
 
 ```bash
 npx vercel@68 login
-npx vercel@68 link --yes --scope katsuma-projects --project dining-fm
+npx vercel@68 link --yes --scope katsuma-projects --project dining-fm </dev/null
 ```
+
+Run `link` on `main` after this change was merged, or on any branch whose
+`.gitignore` lists `.vercel`. The `</dev/null` matters: when its input is
+a terminal, `vercel link` also writes the development environment variables
+to `.env.local` and edits `.gitignore`, and an edited `.gitignore` stops
+`scripts/release` at step 1.
 
 The release runs `vercel pull --environment=production` itself, which
 keeps the project settings in `.vercel/` (ignored by git).
