@@ -42,6 +42,12 @@ export default defineConfig({
       "dayjs",
     ],
   },
+  build: {
+    // Inlining fonts as base64 would make every visitor download them with the
+    // render-blocking CSS, needed or not. Other assets keep the default limit.
+    assetsInlineLimit: (filePath) =>
+      /\.woff2?$/.test(filePath) ? false : undefined,
+  },
   plugins: [
     tailwindcss(),
     reactRouter(),
