@@ -1,3 +1,17 @@
 {
-  "installCommand": "npm ci"
+  "installCommand": "npm ci",
+  "images": {
+    "sizes": [160, 240],
+    "qualities": [75],
+    "formats": ["image/webp"],
+    "minimumCacheTTL": 31536000,
+    "localPatterns": [],
+    "remotePatterns": [
+      {
+        "protocol": "https",
+        "hostname": "d3t3ozftmdmh3i.cloudfront.net",
+        "pathname": "/**"
+      }
+    ]
+  }
 }

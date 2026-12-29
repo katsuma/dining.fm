@@ -5,23 +5,33 @@ import { PublishedDate } from "@/utils/PublishedDate";
 import { IoCalendarOutline } from "react-icons/io5";
 import { FaRegClock } from "react-icons/fa";
 import { Duration } from "@/utils/Duration";
+import { EpisodeThumbnail } from "@/components/EpisodeThumbnail";
 
 type EpisodeCardEpisode = Pick<
   Episode,
   "id" | "title" | "publishedAt" | "duration" | "imageUrl"
 >;
 
-export const EpisodeCard = ({ episode }: { episode: EpisodeCardEpisode }) => (
+type EpisodeCardProps = {
+  episode: EpisodeCardEpisode;
+  /** Use "eager" only for cards visible in the first viewport. */
+  imageLoading?: "eager" | "lazy";
+};
+
+export const EpisodeCard = ({
+  episode,
+  imageLoading = "lazy",
+}: EpisodeCardProps) => (
   <Link
     to={href("/episodes/:id", { id: String(episode.id) })}
     className="block border-b-0 no-underline"
   >
     <div className="group flex items-start gap-4 bg-white border-2 border-black rounded-(--card-radius) p-4 transition-all duration-200 hover:bg-episode-hover-bg hover:shadow-(--card-shadow) hover:mt-[-5px] hover:mb-[5px]">
       <div className="relative shrink-0">
-        <img
-          src={episode.imageUrl}
+        <EpisodeThumbnail
+          imageUrl={episode.imageUrl}
           alt={episode.title}
-          className="size-[76px] rounded-[10px] object-cover"
+          loading={imageLoading}
         />
         <div className="absolute inset-0 flex items-center justify-center rounded-[10px] bg-black/20 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
           <CirclePlay className="size-[30px] text-white drop-shadow-md" />

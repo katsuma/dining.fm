@@ -22,6 +22,14 @@ import { Heading } from "./components/Heading";
 import { Paragraph } from "./components/Paragraph";
 
 export const links: Route.LinksFunction = () => [
+  // Header background, usually the LCP element. Without this the browser only
+  // finds it after the stylesheets have loaded.
+  {
+    rel: "preload",
+    as: "image",
+    href: "/background-header.png",
+    fetchPriority: "high",
+  },
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
   {
     rel: "preconnect",
