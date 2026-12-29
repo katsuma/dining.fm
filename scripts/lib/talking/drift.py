@@ -10,7 +10,7 @@ import random
 import numpy as np
 from PIL import Image
 
-RANGE = (5.0, 10.0)  # pixels of the illustration between the highest and the lowest position
+RANGE = (4.0, 8.0)   # pixels of the illustration between the highest and the lowest position
 PERIOD = (4.0, 9.0)  # seconds
 CLEAR = 3            # pixels that stay free around a thing; drawing it between two pixels reaches this far
 STEPS = 32           # positions per pixel of the video; finer than can be seen

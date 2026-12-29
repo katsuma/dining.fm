@@ -124,7 +124,7 @@ def test_loose_things_float_apart_and_touch_nothing():
     picture, seeds = scattered()
     rest, things = drift.lift(picture, seeds)
     assert (rest[:90] == 255).all() and (rest[90:] == picture[90:]).all()
-    assert all(5 <= 2 * t["reach"] <= 10 for t in things)
+    assert all(4 <= 2 * t["reach"] <= 8 for t in things)
     assert things[0]["middle"] == 0 and things[1]["middle"] < 0  # there is no room below
     lowest = max(drift.height(things[1], n / 30) for n in range(300))
     assert 87 + lowest <= 90 - drift.CLEAR
@@ -139,7 +139,7 @@ def test_loose_things_float_apart_and_touch_nothing():
         ink = 235 - y[20:80, 30:70]
         middles.append((ink.sum(1) @ np.arange(60)) / ink.sum())
         assert ink.sum() == pytest.approx(219 * 0.64 * 240, rel=0.03)  # it neither fades nor leaves a trace
-    assert 5 <= np.ptp(middles) / 2 <= 10 and 0 < np.abs(np.diff(middles)).max() < 0.6
+    assert 4 <= np.ptp(middles) / 2 <= 8 and 0 < np.abs(np.diff(middles)).max() < 0.6
 
 
 def test_between_two_things_there_is_only_as_much_movement_as_fits():
