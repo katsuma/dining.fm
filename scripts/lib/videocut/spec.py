@@ -307,17 +307,21 @@ HEAD = """\
 def template(items, title):
     """A file the editor only has to correct."""
     span = lambda u: f"{u[0]:.0f}-{u[1]:.0f}"
+    files = Files([i["file"] for i in items])
+
+    def short(item):
+        """The name without its extension, if that still means only this file."""
+        stem = item["file"].rsplit(".", 1)[0]
+        return stem if files.find(stem) == [item["file"]] else item["file"]
     memo = []
     for i in items:
-        stem = i["file"].rsplit(".", 1)[0]
         extra = f" ({i['length']:.0f}秒、使えそう {'、'.join(map(span, i['usable'])) or 'なし'})" if i["video"] else ""
-        memo.append(f"{stem} = {i['what'].replace('=', ' ')}{extra}")
+        memo.append(f"{short(i)} = {i['what'].replace('=', ' ')}{extra}")
     photo = next((i for i in items if not i["video"]), None)
     video = next((i for i in items if i["video"] and i["usable"]), None)
     selfie = next((i for i in items if i["faces"] == "hosts"), video)
-    stem = lambda i: i["file"].rsplit(".", 1)[0]
-    media = ([f"# {stem(photo)} @ 会話に出る言葉"] if photo else []) + (
-        [f"# {stem(video)} {span(video['usable'][0])}秒 @ 9:34-9:38", f"# {stem(selfie)} @ テーマ曲"] if video else [])
+    media = ([f"# {short(photo)} @ 会話に出る言葉"] if photo else []) + (
+        [f"# {short(video)} {span(video['usable'][0])}秒 @ 9:34-9:38", f"# {short(selfie)} @ テーマ曲"] if video else [])
     return HEAD.format(title=title, name=NAME, media="\n".join(media), memo="\n".join(memo))
 
 

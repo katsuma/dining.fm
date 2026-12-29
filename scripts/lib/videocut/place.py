@@ -218,6 +218,12 @@ def around(fixed, extra, shortest=1.5):
     return sorted(out, key=lambda i: i["start"])
 
 
+def changed(wanted, shown):
+    """Files of the items that are not shown exactly as wanted."""
+    kept = {(s["file"], s["start"], s["end"]) for s in shown}
+    return [w["file"] for w in wanted if (w["file"], w["start"], w["end"]) not in kept]
+
+
 def frame_photo(size, focus):
     """Scale and position that fill the frame, unless too much of the picture would be lost."""
     aspect = size[0] / size[1] / (16 / 9)

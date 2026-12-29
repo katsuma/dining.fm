@@ -290,8 +290,8 @@ def make(args):
     focus = {i["file"]: i["focus"] for i in items}
     extra, wanted = media, place.around(fixed["media"], [])
     shots = place.around(wanted, fixed["theme"], 1)
-    if len(shots) < len(fixed["media"]) + len(fixed["theme"]):
-        problems.append("時刻で指定した素材と重なったため、テーマ曲に指定した素材の一部が入っていません")
+    if cut := place.changed(fixed["theme"], shots):
+        problems.append("時刻で指定した素材と重なったため、テーマ曲に指定した素材を短くしたか、外しました: " + "、".join(cut))
     media = place.around(place.around(shots, opening, 1), extra)
     captions = place.around(fixed["captions"], captions)
     media, captions = place.finish(media, captions, lambda n: timeline.image_size(args.media / n), focus)
