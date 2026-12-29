@@ -61,13 +61,16 @@ new episodes and merged code alike.
 
 ```bash
 git switch main && git pull
-scripts/release --dry-run   # steps 1-3 only, nothing is deployed
+scripts/release --dry-run   # steps 1-4 only, nothing is uploaded
 scripts/release
 ```
 
-It stops at the first problem, before anything is deployed:
+It stops at the first problem. Nothing reaches https://dining.fm before
+step 6:
 
-1. The checkout must be exactly `origin/main` with no uncommitted changes.
+1. The checkout must be exactly `origin/main`, with no uncommitted changes
+   or untracked files (`.claude/settings.local.json` and `.claude/worktrees/`
+   are ignored).
 2. One database query reads every episode, with the related episodes
    computed from the embeddings, into `data/episodes.next.json`. It stops if
    the snapshot is invalid, has fewer episodes than the last release, lost
@@ -77,13 +80,27 @@ It stops at the first problem, before anything is deployed:
    every episode page is there, images go through `/_vercel/image`, the
    `images` settings are in `.vercel/output/config.json`, no native modules,
    and no value from `.env` or `.vercel/.env.production.local` appears in
-   anything that would be uploaded.
+   anything that would be uploaded. A `/release.json` with a unique id is
+   added to the build.
 4. It prints the episode count, the newest episode and the difference from
    the last release, and asks you to type `release`.
-5. `vercel deploy --prebuilt --prod` uploads the build, then it checks
-   `/`, the newest episode, `/episodes/page/2`, `/sitemap.xml`, `/feed` and a
-   404 on https://dining.fm. The snapshot becomes `data/episodes.json`, the
-   base for the next release.
+5. `vercel deploy --prebuilt --prod --skip-domain` uploads the build as a
+   production deployment that is **not** on dining.fm yet. Its own URL is
+   checked: `/release.json` has this release's id; `/`, the newest episode,
+   `/episodes/page/2` and `/sitemap.xml` are there; an optimized image comes
+   back as `image/webp`; and the function answers `/feed` with a 302 and an
+   unknown episode with a 404. If anything fails, it stops without
+   promoting. If the URL asks for a Vercel login (Deployment Protection),
+   it stops and says how to go on.
+6. `vercel promote <url>` moves dining.fm to that deployment, and the same
+   checks run on https://dining.fm. The snapshot becomes
+   `data/episodes.json`, the base for the next release.
+
+`scripts/release --staged-only` runs steps 1-5 and never promotes:
+dining.fm and `data/episodes.json` stay as they are. Use it to try a
+build, for example from a pull request branch with `--skip-git-check`
+(allowed only with `--dry-run` or `--staged-only`). The staged deployment
+is listed under Deployments and can be left there.
 
 Requires Node 24+ and `POSTGRES_URL` in `.env`. One-time setup of the
 Vercel CLI in this checkout:
@@ -107,10 +124,9 @@ On the Hobby plan only the previous production deployment can be restored.
 - CLI: `npx vercel@68 rollback` (or `npx vercel@68 rollback <deployment-url>`).
 
 After a rollback, Vercel stops assigning new production deployments to
-the domain. Once the problem is fixed, run `scripts/release` and then
-`npx vercel@68 promote <deployment-url>` with the URL it printed (or
-**Undo Rollback** in the dashboard). `scripts/release` warns about this
-when https://dining.fm does not serve the new build.
+the domain automatically. `scripts/release` does not rely on that: it
+always promotes explicitly, which also turns automatic assignment back
+on. So once the problem is fixed, just run `scripts/release` again.
 
 ## Styling
 

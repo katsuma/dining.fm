@@ -3,12 +3,20 @@
 // main does not deploy (vercel.json turns off Git deployments of main, and
 // a production build without a snapshot fails).
 //
-//   scripts/release            snapshot, build, check, confirm, deploy
-//   scripts/release --dry-run  snapshot, build and check only
+// The deployment is first staged: a production deployment that is not on
+// dining.fm yet (--skip-domain). It is checked at its own URL and only then
+// promoted to dining.fm, so a broken build never reaches the domain.
+//
+//   scripts/release                snapshot, build, check, confirm, stage,
+//                                  check the staged deployment, promote
+//   scripts/release --dry-run      snapshot, build and check only
+//   scripts/release --staged-only  everything up to checking the staged
+//                                  deployment; never promotes, and keeps
+//                                  data/episodes.json as it is
 //
 // Options:
-//   --skip-git-check   with --dry-run only: allow uncommitted changes or a
-//                      commit other than origin/main
+//   --skip-git-check   with --dry-run or --staged-only only: allow
+//                      uncommitted changes or a commit other than origin/main
 //   --skip-feed-check  do not require the newest RSS feed episode in the DB
 //
 // Needs Node 24+, POSTGRES_URL (environment or .env), and a Vercel CLI login
@@ -280,26 +288,16 @@ function summarize(next: Snapshot, previous: Snapshot | null): void {
   console.log(`Changed:        ${diff.changed.join(", ") || "none"}`);
 }
 
-async function confirm(): Promise<boolean> {
+async function confirm(question: string, word: string): Promise<boolean> {
   const prompt = createInterface({
     input: process.stdin,
     output: process.stdout,
   });
-  const answer = await prompt.question(
-    '\nType "release" to deploy this to production: '
-  );
+  const answer = await prompt.question(question);
   prompt.close();
-  return answer.trim() === "release";
+  return answer.trim() === word;
 }
 
-async function fetchStatus(
-  url: string
-): Promise<{ status: number; body: string }> {
-  const response = await fetch(url, { redirect: "manual" });
-  return { status: response.status, body: await response.text() };
-}
-
-// 5. The production domain serves the new build.
 function writeReleaseMarker(snapshot: Snapshot, commit: string): string {
   const id = randomUUID();
   writeFileSync(
@@ -314,68 +312,148 @@ function writeReleaseMarker(snapshot: Snapshot, commit: string): string {
   return id;
 }
 
-async function checkProduction(
+// The first optimized image on the home page, as the built HTML links it.
+function firstImagePath(): string {
+  const home = readFileSync(`${OUTPUT_DIR}/static/index.html`, "utf8");
+  const match = home.match(/\/_vercel\/image\?[^"' ]+/);
+  if (!match) throw new ReleaseError("no /_vercel/image URL on the home page");
+  return match[0].replaceAll("&amp;", "&");
+}
+
+type Check = {
+  path: string;
+  status: number;
+  contains?: string;
+  contentType?: string;
+  accept?: string;
+};
+
+export function releaseChecks(
   snapshot: Snapshot,
   releaseId: string,
-  deploymentUrl: string
-): Promise<void> {
-  const newest = snapshot.episodes[0];
-  const checks: [string, number, string?][] = [
-    // First: this very build is on the domain, not an older deployment.
-    [RELEASE_MARKER_PATH, 200, `"id":"${releaseId}"`],
-    ["/", 200, `/episodes/${newest.id}"`],
-    [`/episodes/${newest.id}`, 200, `${PRODUCTION_URL}/episodes/${newest.id}"`],
-    ["/episodes/page/2", 200],
-    ["/sitemap.xml", 200, `/episodes/${newest.id}<`],
-    ["/feed", 302],
-    ["/episodes/999999", 404],
+  imagePath: string
+): Check[] {
+  const newest = snapshot.episodes[0].id;
+  return [
+    // This very build, not an older deployment (e.g. after a rollback).
+    { path: RELEASE_MARKER_PATH, status: 200, contains: `"id":"${releaseId}"` },
+    { path: "/", status: 200, contains: `/episodes/${newest}"` },
+    {
+      path: `/episodes/${newest}`,
+      status: 200,
+      contains: `${PRODUCTION_URL}/episodes/${newest}"`,
+    },
+    { path: "/episodes/page/2", status: 200 },
+    { path: "/sitemap.xml", status: 200, contains: `/episodes/${newest}<` },
+    // Image optimization works on a prebuilt deployment.
+    {
+      path: imagePath,
+      status: 200,
+      contentType: "image/webp",
+      accept: "image/avif,image/webp,*/*",
+    },
+    // The function (built on this machine) runs: a redirect and a 404.
+    { path: "/feed", status: 302 },
+    { path: "/episodes/999999", status: 404 },
   ];
-  let failures: string[] = [];
-  // The domain can take a moment to move to the new deployment.
-  for (let attempt = 1; attempt <= 6; attempt++) {
-    failures = [];
-    for (const [pathname, status, text] of checks) {
-      const result = await fetchStatus(`${PRODUCTION_URL}${pathname}`);
-      if (result.status !== status || (text && !result.body.includes(text))) {
-        failures.push(
-          `${pathname}: HTTP ${result.status}${text ? `, expected to contain ${text}` : ""}`
-        );
-      }
+}
+
+export class ProtectedError extends ReleaseError {}
+
+export async function runChecks(
+  baseUrl: string,
+  checks: Check[]
+): Promise<string[]> {
+  const failures: string[] = [];
+  for (const check of checks) {
+    const response = await fetch(`${baseUrl}${check.path}`, {
+      redirect: "manual",
+      headers: check.accept ? { accept: check.accept } : {},
+    });
+    const location = response.headers.get("location") ?? "";
+    if (
+      response.status === 401 ||
+      (response.status >= 300 &&
+        response.status < 400 &&
+        /vercel\.com\/(sso|login)/.test(location))
+    ) {
+      throw new ProtectedError(
+        `${baseUrl} asks for a Vercel login (HTTP ${response.status}): Deployment\n` +
+          `Protection covers production deployment URLs, so the staged deployment\n` +
+          `cannot be checked. It was not promoted; dining.fm is unchanged. Either\n` +
+          `check it yourself (\`npx ${VERCEL_CLI} curl ${baseUrl}/\` sends a bypass\n` +
+          `token) and promote it with \`npx ${VERCEL_CLI} promote ${baseUrl}\`, or\n` +
+          `turn off protection for production deployment URLs (Vercel → dining-fm →\n` +
+          `Settings → Deployment Protection) and run scripts/release again.`
+      );
     }
-    if (failures.length === 0) break;
-    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    const contentType = response.headers.get("content-type") ?? "";
+    const body = check.contentType ? "" : await response.text();
+    const problems: string[] = [];
+    if (response.status !== check.status) {
+      problems.push(`HTTP ${response.status}, expected ${check.status}`);
+    }
+    if (check.contains && !body.includes(check.contains)) {
+      problems.push(`no ${check.contains}`);
+    }
+    if (check.contentType && !contentType.startsWith(check.contentType)) {
+      problems.push(
+        `${contentType || "no content type"}, expected ${check.contentType}`
+      );
+    }
+    if (problems.length > 0) {
+      failures.push(`${check.path.slice(0, 60)}: ${problems.join(", ")}`);
+    }
   }
-  if (failures.length > 0) {
-    throw new ReleaseError(
-      `${PRODUCTION_URL} does not serve the new build yet:\n  ${failures.join("\n  ")}\n` +
-        `If production was rolled back earlier, new deployments are not assigned to the domain\n` +
-        `automatically: run \`npx ${VERCEL_CLI} promote ${deploymentUrl}\`. To go back to the\n` +
-        `previous version instead, see README, "Rolling back".`
-    );
+  return failures;
+}
+
+async function checkSite(
+  baseUrl: string,
+  checks: Check[],
+  attempts: number
+): Promise<string[]> {
+  let failures: string[] = [];
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    failures = await runChecks(baseUrl, checks);
+    if (failures.length === 0) {
+      console.log(`${baseUrl}: ${checks.length} checks OK`);
+      break;
+    }
+    if (attempt < attempts) {
+      await new Promise((resolve) => setTimeout(resolve, 10_000));
+    }
   }
-  console.log(`${PRODUCTION_URL}: ${checks.map(([p]) => p).join(", ")} OK`);
+  return failures;
 }
 
 async function main(args: string[]): Promise<void> {
   const dryRun = args.includes("--dry-run");
+  const stagedOnly = args.includes("--staged-only");
   const skipGit = args.includes("--skip-git-check");
   const skipFeed = args.includes("--skip-feed-check");
-  if (skipGit && !dryRun) {
-    throw new ReleaseError("--skip-git-check is only allowed with --dry-run");
+  if (dryRun && stagedOnly) {
+    throw new ReleaseError("use either --dry-run or --staged-only");
+  }
+  if (skipGit && !dryRun && !stagedOnly) {
+    throw new ReleaseError(
+      "--skip-git-check is only allowed with --dry-run or --staged-only"
+    );
   }
 
-  step("1/5 Checking the checkout");
+  step("1/6 Checking the checkout");
   const commit = checkGit(skipGit);
 
-  step("2/5 Making the episode snapshot (one database query)");
+  step("2/6 Making the episode snapshot (one database query)");
   const { next, previous } = await makeSnapshot(skipFeed);
 
-  step("3/5 Building for production");
+  step("3/6 Building for production");
   build();
   checkOutput(next);
   const releaseId = writeReleaseMarker(next, commit);
+  const checks = releaseChecks(next, releaseId, firstImagePath());
 
-  step("4/5 Summary");
+  step("4/6 Summary");
   summarize(next, previous);
   if (dryRun) {
     console.log(
@@ -383,27 +461,65 @@ async function main(args: string[]): Promise<void> {
     );
     return;
   }
-  if (!(await confirm())) {
+  const word = stagedOnly ? "stage" : "release";
+  if (
+    !(await confirm(
+      stagedOnly
+        ? `\nType "stage" to upload this as a production deployment without\nmoving dining.fm to it: `
+        : `\nType "release" to deploy this to production: `,
+      word
+    ))
+  ) {
     console.log("Not deployed.");
     return;
   }
 
-  step("5/5 Deploying to production");
-  const deploymentUrl = vercel(["deploy", "--prebuilt", "--prod"])
-    .split("\n")
-    .filter((line) => line.startsWith("https://"))
-    .at(-1);
+  step("5/6 Staging a production deployment (dining.fm does not change)");
+  // stdout is the deployment URL, or JSON in non-interactive mode; either
+  // way it contains the URL.
+  const deploymentUrl = vercel([
+    "deploy",
+    "--prebuilt",
+    "--prod",
+    "--skip-domain",
+  ])
+    .match(/https:\/\/[a-z0-9-]+\.vercel\.app/g)
+    ?.at(-1);
   if (!deploymentUrl)
     throw new ReleaseError("could not read the deployment URL");
-  console.log(`Deployment: ${deploymentUrl}`);
+  console.log(`Staged deployment: ${deploymentUrl}`);
+  const stagedFailures = await checkSite(deploymentUrl, checks, 3);
+  if (stagedFailures.length > 0) {
+    throw new ReleaseError(
+      `the staged deployment failed its checks, so it was not promoted;\n` +
+        `dining.fm is unchanged:\n  ${stagedFailures.join("\n  ")}`
+    );
+  }
+  if (stagedOnly) {
+    console.log(
+      `\nStaged only: ${deploymentUrl} passed every check and was not promoted.\n` +
+        `dining.fm still serves the previous deployment.`
+    );
+    return;
+  }
 
+  step("6/6 Promoting the deployment to dining.fm");
+  vercel(["promote", deploymentUrl, "--yes", "--timeout=5m"], {
+    stdio: "inherit",
+  });
   // Production now serves this snapshot; it is the base of the next release.
   if (existsSync(FULL_SNAPSHOT_PATH)) {
     copyFileSync(FULL_SNAPSHOT_PATH, PREVIOUS_SNAPSHOT_PATH);
   }
   renameSync(NEXT_SNAPSHOT_PATH, FULL_SNAPSHOT_PATH);
-
-  await checkProduction(next, releaseId, deploymentUrl);
+  const failures = await checkSite(PRODUCTION_URL, checks, 6);
+  if (failures.length > 0) {
+    throw new ReleaseError(
+      `${PRODUCTION_URL} does not serve the new deployment:\n  ${failures.join("\n  ")}\n` +
+        `See \`npx ${VERCEL_CLI} promote status\`. To go back to the previous version,\n` +
+        `see README, "Rolling back".`
+    );
+  }
   console.log("\nReleased.");
 }
 

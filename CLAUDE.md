@@ -30,7 +30,7 @@ dining.fm is a modern podcast website built with React Router v7, TypeScript, an
 - `./scripts/transcribe` - Generate episode transcriptions using AI
 - `./scripts/summarize-episode` - Create AI-powered episode summaries
 - `./scripts/assign-episode-service-id` - Sync episode IDs across platforms (Spotify, Apple Podcasts, YouTube)
-- `./scripts/release` - Snapshot the episodes from the DB, build and deploy production (the only way production changes; `--dry-run` to stop before deploying)
+- `./scripts/release` - Snapshot the episodes from the DB, build and deploy production (the only way production changes; it stages the deployment and checks it before promoting it to dining.fm; `--dry-run` stops before uploading, `--staged-only` before promoting)
 - `./scripts/snapshot sample` - Refresh the committed sample data used by Preview builds
 
 ### Prerendering and the episode snapshot
