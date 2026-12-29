@@ -16,22 +16,14 @@ import {
 } from "react-router";
 
 import type { Route } from "./+types/root";
-import "./app.css";
 import fontsHref from "./fonts.css?url";
+import { InlineStylesheet } from "./components/InlineStylesheet";
 import { NonBlockingStylesheets } from "./components/NonBlockingStylesheets";
 import { LinkButton } from "./components/LinkButton";
 import { Heading } from "./components/Heading";
 import { Paragraph } from "./components/Paragraph";
 
 export const links: Route.LinksFunction = () => [
-  // Header background, usually the LCP element. Without this the browser only
-  // finds it after the stylesheets have loaded.
-  {
-    rel: "preload",
-    as: "image",
-    href: "/background-header.png",
-    fetchPriority: "high",
-  },
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
   {
     rel: "preconnect",
@@ -64,6 +56,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="theme-color" content="#fdfbf8" />
         <Meta />
         <NonBlockingStylesheets hrefs={fontStylesheets} />
+        {/* Before Links, so that route stylesheets can override it. */}
+        <InlineStylesheet />
         <Links />
       </head>
       <body>
