@@ -7,6 +7,26 @@ on:
       - main
 
 jobs:
+  # Dev and build load server dependencies differently, so a working build does
+  # not mean that `npm run dev` works. The page opened here needs no database.
+  dev-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      POSTGRES_PRISMA_URL: postgres://vitest:vitest@127.0.0.1:5432/vitest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Open a page on the dev server
+        run: |
+          npm run dev > dev.log 2>&1 &
+          curl -sSf -o /dev/null --max-time 60 --retry 15 --retry-delay 1 --retry-connrefused \
+            http://localhost:5173/podcasting-guide || { cat dev.log; exit 1; }
+
   check:
     runs-on: ubuntu-latest
     env:

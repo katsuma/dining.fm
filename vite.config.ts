@@ -3,7 +3,7 @@ import { reactRouter } from "@react-router/dev/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   define: {
     // /_vercel/image only exists on Vercel; elsewhere use the original images.
     "import.meta.env.VITE_IMAGE_OPTIMIZATION": JSON.stringify(
@@ -23,24 +23,29 @@ export default defineConfig({
     // into the server build instead of loading it from node_modules.
     // Its CommonJS dependencies are bundled too: Vercel's file tracing does
     // not follow the require() calls left in the bundled output.
-    noExternal: [
-      "sanitize-html",
-      "htmlparser2",
-      "domhandler",
-      "domutils",
-      "dom-serializer",
-      "domelementtype",
-      "entities",
-      "escape-string-regexp",
-      "is-plain-object",
-      "parse-srcset",
-      "postcss",
-      "nanoid",
-      "picocolors",
-      "source-map-js",
-      "launder",
-      "dayjs",
-    ],
+    // Build only: the dev server evaluates bundled modules as ES modules, so
+    // these CommonJS packages would fail with "require is not defined".
+    noExternal:
+      command === "build"
+        ? [
+            "sanitize-html",
+            "htmlparser2",
+            "domhandler",
+            "domutils",
+            "dom-serializer",
+            "domelementtype",
+            "entities",
+            "escape-string-regexp",
+            "is-plain-object",
+            "parse-srcset",
+            "postcss",
+            "nanoid",
+            "picocolors",
+            "source-map-js",
+            "launder",
+            "dayjs",
+          ]
+        : undefined,
   },
   build: {
     // Inlining fonts as base64 would make every visitor download them with the
@@ -58,4 +63,4 @@ export default defineConfig({
       }),
     },
   ],
-});
+}));
