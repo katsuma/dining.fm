@@ -4,6 +4,12 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  define: {
+    // /_vercel/image only exists on Vercel; elsewhere use the original images.
+    "import.meta.env.VITE_IMAGE_OPTIMIZATION": JSON.stringify(
+      process.env.VERCEL === "1" ? "1" : "0"
+    ),
+  },
   resolve: {
     tsconfigPaths: true,
   },
