@@ -213,6 +213,10 @@ def test_a_film_is_silent_fits_the_sequence_and_is_used_again(monkeypatch, tmp_p
     before = out.stat().st_mtime_ns
     assert make(2.51) == (out, False) and out.stat().st_mtime_ns == before
     assert make(2.0)[0] != out
+    kept = film.VERSION
+    monkeypatch.setattr(film, "VERSION", kept + 1)
+    assert make(2.51)[0] != out
+    monkeypatch.setattr(film, "VERSION", kept)
     for seed, expected in (([48, 31], True), ([0, 0], False)):  # the nose, and nothing
         known.write_text(json.dumps({mouths.fingerprint(art()): ENTRY | {"floating": [seed]}}))
         assert make(0.5)[1] == expected
