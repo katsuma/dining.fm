@@ -1,8 +1,11 @@
-import prisma from "@/utils/prisma";
+import { listEpisodes } from "@/data/episodes.server";
+import { assertPrerendering } from "@/utils/prerender.server";
 import { CACHE_CONTROL_SHORT } from "@/utils/cacheHeaders";
 import { defaultHost } from "@/utils/meta";
 
 export async function loader() {
+  assertPrerendering();
+
   const staticPaths = [
     { url: `${defaultHost}/`, lastModified: new Date().toISOString() },
     {
@@ -11,10 +14,7 @@ export async function loader() {
     },
   ];
 
-  const episodes = await prisma.episode.findMany({
-    select: { id: true, publishedAt: true },
-    orderBy: { id: "desc" },
-  });
+  const episodes = listEpisodes();
 
   const episodePaths = episodes.map((episode) => ({
     url: `${defaultHost}/episodes/${episode.id}`,

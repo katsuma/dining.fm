@@ -7,7 +7,20 @@
 
 .env
 .env.development.local
+# Also what `vercel link` adds; listed so that it does not change this file.
+.env*
 .well-known/
 
 # Python
 __pycache__/
+
+# Vercel CLI
+.vercel
+
+# Episode snapshots made by scripts/snapshot (the sample is committed)
+/data/episodes*.json
+
+# Claude Code: local settings and worktrees in the main checkout. Listed one by
+# one so that scripts/release still stops on any other untracked file.
+/.claude/settings.local.json
+/.claude/worktrees/

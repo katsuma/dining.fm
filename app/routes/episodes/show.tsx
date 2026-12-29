@@ -1,6 +1,6 @@
 import type { Route } from "./+types/show";
 
-import { Link, data, href, useLoaderData } from "react-router";
+import { Link, href, useLoaderData } from "react-router";
 import { IoCalendarOutline } from "react-icons/io5";
 import { FaRegClock } from "react-icons/fa";
 import sanitizeHtml from "sanitize-html";
@@ -17,9 +17,9 @@ import {
   defaultHost,
   buildMeta,
 } from "@/utils/meta";
-import prisma from "@/utils/prisma";
+import { findEpisode, findRelatedEpisodes } from "@/data/episodes.server";
+import { assertPrerendering } from "@/utils/prerender.server";
 import { buildCacheHeaders, CACHE_CONTROL_LONG } from "@/utils/cacheHeaders";
-import { relatedEpisodesCache } from "@/utils/relatedEpisodesCache";
 import { PublishedDate } from "@/utils/PublishedDate";
 import { EpisodePlayer } from "./components/EpisodePlayer";
 import { Paragraph } from "@/components/Paragraph";
@@ -47,27 +47,6 @@ function toPlainText(html: string): string {
     .trim();
 }
 
-const episodeSelect = {
-  id: true,
-  title: true,
-  publishedAt: true,
-  duration: true,
-  imageUrl: true,
-  description: true,
-  spotifyId: true,
-  applePodcastId: true,
-  youtubeId: true,
-  enclosureUrl: true,
-} as const;
-
-const relatedEpisodeSelect = {
-  id: true,
-  title: true,
-  publishedAt: true,
-  duration: true,
-  imageUrl: true,
-} as const;
-
 export async function loader({ params }: Route.LoaderArgs) {
   const episodeId = Number(params.id);
 
@@ -75,12 +54,9 @@ export async function loader({ params }: Route.LoaderArgs) {
     throw new Response(NOT_FOUND_MESSAGE, { status: 404 });
   }
 
-  const episode = await prisma.episode.findUnique({
-    where: {
-      id: episodeId,
-    },
-    select: episodeSelect,
-  });
+  assertPrerendering(NOT_FOUND_MESSAGE);
+
+  const episode = findEpisode(episodeId);
 
   if (!episode) {
     throw new Response(NOT_FOUND_MESSAGE, { status: 404 });
@@ -90,60 +66,19 @@ export async function loader({ params }: Route.LoaderArgs) {
     ? sanitizeHtml(episode.description)
     : "";
 
-  const cached = relatedEpisodesCache.get(episodeId);
-  let relatedEpisodes: {
-    id: number;
-    title: string;
-    publishedAt: Date;
-    duration: string;
-    imageUrl: string;
-  }[] = cached ?? [];
-
-  if (cached) {
-    console.log("cached related episodes hit (episodeId: ", episodeId, ")");
-  } else {
-    console.log("cached related episodes miss (episodeId: ", episodeId, ")");
-
-    const relatedIds = await prisma.$transaction(async (tx) => {
-      // pg_vector operators require public schema in search_path
-      await tx.$executeRaw`SET LOCAL search_path TO diningfm, public`;
-      return tx.$queryRaw<{ id: number }[]>`
-        SELECT id FROM diningfm.episodes
-        WHERE id != ${episodeId}
-          AND embedding IS NOT NULL
-          AND (SELECT embedding FROM diningfm.episodes WHERE id = ${episodeId}) IS NOT NULL
-        ORDER BY embedding <=> (
-          SELECT embedding FROM diningfm.episodes WHERE id = ${episodeId}
-        )
-        LIMIT 5
-      `;
-    });
-
-    if (relatedIds.length > 0) {
-      const idOrder = relatedIds.map((r) => r.id);
-      const fetched = await prisma.episode.findMany({
-        where: { id: { in: idOrder } },
-        select: relatedEpisodeSelect,
-      });
-      relatedEpisodes = fetched.sort(
-        (a, b) => idOrder.indexOf(a.id) - idOrder.indexOf(b.id)
-      );
-    }
-
-    relatedEpisodesCache.set(episodeId, relatedEpisodes);
-  }
-
-  // The episode specific cache tag lets scripts/purge-cache invalidate
-  // this page on its own; the route's headers export merges it with the
-  // shared tags.
-  return data(
-    { episode, sanitizedDescription, relatedEpisodes },
-    {
-      headers: {
-        "Vercel-Cache-Tag": `episode-${episodeId}`,
-      },
-    }
+  // Computed from the embeddings when the snapshot was made. Only what the
+  // cards show goes into the page data.
+  const relatedEpisodes = findRelatedEpisodes(episodeId).map(
+    ({ id, title, publishedAt, duration, imageUrl }) => ({
+      id,
+      title,
+      publishedAt,
+      duration,
+      imageUrl,
+    })
   );
+
+  return { episode, sanitizedDescription, relatedEpisodes };
 }
 
 export function headers({ loaderHeaders, errorHeaders }: Route.HeadersArgs) {

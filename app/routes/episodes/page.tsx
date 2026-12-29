@@ -1,9 +1,11 @@
 // provides type safety/inference
 import type { Route } from "./+types/page";
 import { useLoaderData, href } from "react-router";
-import { type Episode } from "@prisma/client";
+import type { Episode } from "@/types/episode";
 
-import prisma from "@/utils/prisma";
+import { countEpisodes, listEpisodes } from "@/data/episodes.server";
+import { assertPrerendering } from "@/utils/prerender.server";
+import { EPISODES_PER_PAGE } from "@/utils/pagination";
 import { defaultTitle, defaultHost, buildMeta } from "@/utils/meta";
 import { buildCacheHeaders, CACHE_CONTROL_SHORT } from "@/utils/cacheHeaders";
 import { EpisodeCard } from "@/components/EpisodeCard";
@@ -12,27 +14,15 @@ import { LinkButton } from "@/components/LinkButton";
 
 // Cards that fit in the first viewport; the rest load their image lazily.
 const eagerImageCount = 6;
-const episodeVisibleSize = 20;
 
 export async function loader({ params }: Route.LoaderArgs) {
-  const currentPage = Number(params.page);
-  const slicedIndex = episodeVisibleSize * (currentPage - 1);
+  assertPrerendering();
 
-  const episodes = await prisma.episode.findMany({
-    orderBy: [{ id: "desc" }],
-    skip: slicedIndex,
-    take: episodeVisibleSize,
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      publishedAt: true,
-      imageUrl: true,
-      enclosureUrl: true,
-      duration: true,
-    },
-  });
-  const episodeCount = await prisma.episode.count();
+  const currentPage = Number(params.page);
+  const slicedIndex = EPISODES_PER_PAGE * (currentPage - 1);
+
+  const episodes = listEpisodes({ skip: slicedIndex, take: EPISODES_PER_PAGE });
+  const episodeCount = countEpisodes();
   return { currentPage, episodes, episodeCount };
 }
 
@@ -50,7 +40,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
     return buildMeta([]);
   }
 
-  const maxPage = Math.ceil(loaderData.episodeCount / episodeVisibleSize);
+  const maxPage = Math.ceil(loaderData.episodeCount / EPISODES_PER_PAGE);
   const title = `最新エピソード (${loaderData.currentPage}/${maxPage}) | ${defaultTitle}`;
 
   return buildMeta([
@@ -73,7 +63,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
 function EpisodesPage() {
   const { currentPage, episodes, episodeCount } = useLoaderData();
 
-  const maxPage = Math.ceil(episodeCount / episodeVisibleSize);
+  const maxPage = Math.ceil(episodeCount / EPISODES_PER_PAGE);
 
   return (
     <div className="container">

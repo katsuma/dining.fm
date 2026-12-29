@@ -20,15 +20,119 @@ Start the development server with HMR:
 npm run dev
 ```
 
-Your application will be available at `http://localhost:5173`.
+Your application will be available at `http://localhost:5173`. It reads
+episodes from `data/episodes.json` when that file exists (it is left by
+`scripts/release`), otherwise from the committed sample
+`data/sample-episodes.json`. Neither needs the database.
 
-## Building for Production
+## How the site is built
 
-Create a production build:
+Every page that shows episodes (home, episode list, episode detail, sp
+pages, `sitemap.xml`) is prerendered at build time from an episode
+snapshot, a JSON file. Neither the build nor the deployed site reads the
+database, so Neon only wakes for a release and while episodes are being
+registered. Paths that were not prerendered (unknown episode ids, etc.) get
+a 404 from the server function.
+
+| Build | Snapshot |
+|---|---|
+| Production (`scripts/release`) | `data/episodes.next.json`, made from the database by the release (not in git) |
+| Vercel Preview, CI, fresh clone | `data/sample-episodes.json`, a few published episodes (in git) |
+| Local `npm run build` / `npm run dev` | `data/episodes.json` if present, else the sample |
+
+A production build without a full snapshot fails (`VERCEL_ENV=production`
+and no `DININGFM_SNAPSHOT`), and `vercel.json` turns off Git deployments of
+`main`. **Merging to `main` does not deploy.**
+
+To refresh the sample (for example when Preview should show newer
+episodes), with a full `data/episodes.json` in place:
 
 ```bash
-npm run build
+scripts/snapshot sample
 ```
+
+and commit `data/sample-episodes.json`. It contains only what the site
+shows (no embeddings or transcripts).
+
+## Releasing
+
+Production changes only when `scripts/release` is run on this machine:
+new episodes and merged code alike.
+
+```bash
+git switch main && git pull
+scripts/release --dry-run   # steps 1-4 only, nothing is uploaded
+scripts/release
+```
+
+It stops at the first problem. Nothing reaches https://dining.fm before
+step 6:
+
+1. The checkout must be exactly `origin/main`, with no uncommitted changes
+   or untracked files (`.claude/settings.local.json` and `.claude/worktrees/`
+   are ignored).
+2. One database query reads every episode, with the related episodes
+   computed from the embeddings, into `data/episodes.next.json`. It stops if
+   the snapshot is invalid, has fewer episodes than the last release, lost
+   an episode, or lacks the newest episode of the RSS feed (run
+   `scripts/import-feed` and the embedding scripts first).
+3. `vercel build --prod` builds from that snapshot. The output is checked:
+   every episode page is there, images go through `/_vercel/image`, the
+   `images` settings are in `.vercel/output/config.json`, no native modules,
+   and no value from `.env` or `.vercel/.env.production.local` appears in
+   anything that would be uploaded. A `/release.json` with a unique id is
+   added to the build.
+4. It prints the episode count, the newest episode and the difference from
+   the last release, and asks you to type `release`.
+5. `vercel deploy --prebuilt --prod --skip-domain` uploads the build as a
+   production deployment that is **not** on dining.fm yet. Its own URL is
+   checked: `/release.json` has this release's id; `/`, the newest episode,
+   `/episodes/page/2` and `/sitemap.xml` are there; an optimized image comes
+   back as `image/webp`; and the function answers `/feed` with a 302 and an
+   unknown episode with a 404. If anything fails, it stops without
+   promoting. If the URL asks for a Vercel login (Deployment Protection),
+   it stops and says how to go on.
+6. `vercel promote <url>` moves dining.fm to that deployment, and the same
+   checks run on https://dining.fm. The snapshot becomes
+   `data/episodes.json`, the base for the next release.
+
+`scripts/release --staged-only` runs steps 1-5 and never promotes:
+dining.fm and `data/episodes.json` stay as they are. Use it to try a
+build, for example from a pull request branch with `--skip-git-check`
+(allowed only with `--dry-run` or `--staged-only`). The staged deployment
+is listed under Deployments and can be left there.
+
+Requires Node 24+ and `POSTGRES_URL` in `.env`. One-time setup of the
+Vercel CLI in this checkout:
+
+```bash
+npx vercel@68 login
+npx vercel@68 link --yes --scope katsuma-projects --project dining-fm </dev/null
+```
+
+Run `link` on `main` after this change was merged, or on any branch whose
+`.gitignore` lists `.vercel`. The `</dev/null` matters: when its input is
+a terminal, `vercel link` also writes the development environment variables
+to `.env.local` and edits `.gitignore`, and an edited `.gitignore` stops
+`scripts/release` at step 1.
+
+The release runs `vercel pull --environment=production` itself, which
+keeps the project settings in `.vercel/` (ignored by git).
+
+## Rolling back
+
+On the Hobby plan only the previous production deployment can be restored.
+
+- Dashboard: dining-fm → Overview → the Production Deployment card →
+  **Instant Rollback** → pick the deployment → **Continue** → **Confirm
+  Rollback**. Or Deployments → ⋮ on a production deployment → **Instant
+  Rollback**.
+- CLI: `npx vercel@68 rollback` (or `npx vercel@68 rollback <deployment-url>`).
+
+After a rollback, Vercel stops assigning new production deployments to
+the domain automatically. `scripts/release` does not rely on that: it
+always promotes explicitly, which also turns automatic assignment back
+on. So once the problem is fixed, just run `scripts/release` again.
 
 ## Styling
 

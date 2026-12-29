@@ -1,5 +1,10 @@
 {
   "installCommand": "npm ci",
+  "git": {
+    "deploymentEnabled": {
+      "main": false
+    }
+  },
   "images": {
     "sizes": [160, 240],
     "qualities": [75],
