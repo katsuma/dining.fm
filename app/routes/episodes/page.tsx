@@ -1,9 +1,9 @@
 // provides type safety/inference
 import type { Route } from "./+types/page";
 import { useLoaderData, href } from "react-router";
-import { type Episode } from "@prisma/client";
+import type { Episode } from "@/types/episode";
 
-import prisma from "@/utils/prisma";
+import { countEpisodes, listEpisodes } from "@/data/episodes.server";
 import { assertPrerendering } from "@/utils/prerender.server";
 import { EPISODES_PER_PAGE } from "@/utils/pagination";
 import { defaultTitle, defaultHost, buildMeta } from "@/utils/meta";
@@ -21,21 +21,8 @@ export async function loader({ params }: Route.LoaderArgs) {
   const currentPage = Number(params.page);
   const slicedIndex = EPISODES_PER_PAGE * (currentPage - 1);
 
-  const episodes = await prisma.episode.findMany({
-    orderBy: [{ id: "desc" }],
-    skip: slicedIndex,
-    take: EPISODES_PER_PAGE,
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      publishedAt: true,
-      imageUrl: true,
-      enclosureUrl: true,
-      duration: true,
-    },
-  });
-  const episodeCount = await prisma.episode.count();
+  const episodes = listEpisodes({ skip: slicedIndex, take: EPISODES_PER_PAGE });
+  const episodeCount = countEpisodes();
   return { currentPage, episodes, episodeCount };
 }
 

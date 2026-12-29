@@ -1,4 +1,4 @@
-import type { Episode } from "@prisma/client";
+import type { Episode } from "@/types/episode";
 
 type EpisodePlayerEpisode = Pick<
   Episode,

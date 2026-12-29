@@ -8,7 +8,7 @@ import { defaultTitle, defaultHost, buildMeta } from "@/utils/meta";
 import { EpisodeCard } from "@/components/EpisodeCard";
 import { Heading } from "@/components/Heading";
 import { LinkButton } from "@/components/LinkButton";
-import prisma from "@/utils/prisma";
+import { findEpisodes } from "@/data/episodes.server";
 import { assertPrerendering } from "@/utils/prerender.server";
 import { SP_CONTENT } from "./content";
 import { buildCacheHeaders, CACHE_CONTROL_LONG } from "@/utils/cacheHeaders";
@@ -24,14 +24,15 @@ export async function loader({ params }: Route.LoaderArgs) {
 
   assertPrerendering(NOT_FOUND_MESSAGE);
 
-  const episodesUnordered = await prisma.episode.findMany({
-    where: { id: { in: content.relatedEpisodeIds } },
-  });
-
-  const episodeMap = new Map(episodesUnordered.map((e) => [e.id, e]));
-  const relatedEpisodes = content.relatedEpisodeIds
-    .map((id) => episodeMap.get(id))
-    .filter((e) => e !== undefined);
+  const relatedEpisodes = findEpisodes(content.relatedEpisodeIds).map(
+    ({ id, title, publishedAt, duration, imageUrl }) => ({
+      id,
+      title,
+      publishedAt,
+      duration,
+      imageUrl,
+    })
+  );
 
   return { id: params.id, content, relatedEpisodes };
 }

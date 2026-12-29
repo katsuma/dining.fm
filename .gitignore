@@ -11,3 +11,9 @@
 
 # Python
 __pycache__/
+
+# Vercel CLI
+.vercel
+
+# Episode snapshots made by scripts/snapshot (the sample is committed)
+/data/episodes*.json

@@ -1,0 +1,3 @@
+#!/bin/sh
+# See scripts/release.ts.
+exec node "$(dirname "$0")/release.ts" "$@"

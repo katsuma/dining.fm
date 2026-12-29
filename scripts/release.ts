@@ -1,0 +1,399 @@
+// Builds dining.fm from a fresh episode snapshot on this machine and deploys
+// it to production. This is the only way production changes: merging to
+// main does not deploy (vercel.json turns off Git deployments of main, and
+// a production build without a snapshot fails).
+//
+//   scripts/release            snapshot, build, check, confirm, deploy
+//   scripts/release --dry-run  snapshot, build and check only
+//
+// Options:
+//   --skip-git-check   with --dry-run only: allow uncommitted changes or a
+//                      commit other than origin/main
+//   --skip-feed-check  do not require the newest RSS feed episode in the DB
+//
+// Needs Node 24+, POSTGRES_URL (environment or .env), and a Vercel CLI login
+// linked to the project (see README, "Releasing").
+import { spawnSync, type SpawnSyncOptions } from "node:child_process";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  copyFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+import { createInterface } from "node:readline/promises";
+
+import {
+  FULL_SNAPSHOT_PATH,
+  diffSnapshots,
+  readSnapshotFile,
+  releaseBlockers,
+  type Snapshot,
+} from "../app/data/snapshot.ts";
+import { fetchSnapshot } from "./snapshot.ts";
+
+const VERCEL_CLI = "vercel@68";
+const PRODUCTION_URL = "https://dining.fm";
+const FEED_URL = "https://anchor.fm/s/d89790f4/podcast/rss";
+const NEXT_SNAPSHOT_PATH = "data/episodes.next.json";
+const PREVIOUS_SNAPSHOT_PATH = "data/episodes.prev.json";
+const OUTPUT_DIR = ".vercel/output";
+// Values of these variables are public and expected in the output.
+const PUBLIC_ENV_KEYS = new Set(["BASE_URL"]);
+
+class ReleaseError extends Error {}
+
+function step(title: string): void {
+  console.log(`\n== ${title}`);
+}
+
+function run(
+  command: string,
+  args: string[],
+  options: SpawnSyncOptions = {}
+): string {
+  const result = spawnSync(command, args, {
+    stdio: ["inherit", "pipe", "inherit"],
+    encoding: "utf8",
+    ...options,
+  });
+  if (result.status !== 0) {
+    throw new ReleaseError(
+      `\`${command} ${args.join(" ")}\` failed (exit ${result.status})`
+    );
+  }
+  return String(result.stdout ?? "").trim();
+}
+
+function vercel(args: string[], options: SpawnSyncOptions = {}): string {
+  return run("npx", ["--yes", VERCEL_CLI, ...args], options);
+}
+
+// 1. The release is exactly origin/main.
+function checkGit(skip: boolean): string {
+  run("git", ["fetch", "--quiet", "origin", "main"]);
+  const head = run("git", ["rev-parse", "HEAD"]);
+  const main = run("git", ["rev-parse", "origin/main"]);
+  const dirty = run("git", ["status", "--porcelain"]);
+  const problems: string[] = [];
+  if (head !== main) {
+    problems.push(
+      `HEAD ${head.slice(0, 7)} is not origin/main ${main.slice(0, 7)}`
+    );
+  }
+  if (dirty) problems.push("there are uncommitted changes");
+  if (problems.length > 0) {
+    if (!skip) throw new ReleaseError(problems.join("; "));
+    console.log(`warning (--skip-git-check): ${problems.join("; ")}`);
+  } else {
+    console.log(`origin/main ${main.slice(0, 7)}, clean`);
+  }
+  return head;
+}
+
+async function latestFeedEpisodeId(): Promise<number> {
+  const response = await fetch(FEED_URL);
+  if (!response.ok) {
+    throw new ReleaseError(
+      `cannot fetch the RSS feed (HTTP ${response.status})`
+    );
+  }
+  const xml = await response.text();
+  const numbers = [
+    ...xml.matchAll(/<itunes:episode>(\d+)<\/itunes:episode>/g),
+  ].map((m) => Number(m[1]));
+  if (numbers.length === 0) {
+    throw new ReleaseError("no <itunes:episode> in the RSS feed");
+  }
+  return Math.max(...numbers);
+}
+
+// 2. One query for everything, then checks against the last release.
+async function makeSnapshot(skipFeedCheck: boolean): Promise<{
+  next: Snapshot;
+  previous: Snapshot | null;
+}> {
+  if (existsSync(".env")) process.loadEnvFile(".env");
+  const connectionString = process.env.POSTGRES_URL;
+  if (!connectionString) {
+    throw new ReleaseError("POSTGRES_URL is not set (environment or .env)");
+  }
+  const next = await fetchSnapshot(connectionString);
+  writeFileSync(NEXT_SNAPSHOT_PATH, JSON.stringify(next, null, 2) + "\n");
+  // Re-read through the validator, exactly as the build will.
+  readSnapshotFile(NEXT_SNAPSHOT_PATH);
+
+  const previous = existsSync(FULL_SNAPSHOT_PATH)
+    ? readSnapshotFile(FULL_SNAPSHOT_PATH)
+    : null;
+  const feedId = skipFeedCheck ? null : await latestFeedEpisodeId();
+  const blockers = releaseBlockers(previous, next, feedId);
+  if (blockers.length > 0) {
+    throw new ReleaseError(
+      `the snapshot looks wrong:\n  ${blockers.join("\n  ")}`
+    );
+  }
+  console.log(
+    `${next.episodes.length} episodes, newest ${next.episodes[0].id}` +
+      (feedId === null ? "" : ` (RSS feed newest: ${feedId})`)
+  );
+  return { next, previous };
+}
+
+// 3. Production build of this checkout, from the new snapshot.
+function build(): void {
+  if (!existsSync(".vercel/project.json")) {
+    throw new ReleaseError(
+      "this checkout is not linked to the Vercel project; see README, Releasing"
+    );
+  }
+  vercel(["pull", "--yes", "--environment=production"], { stdio: "inherit" });
+  rmSync(OUTPUT_DIR, { recursive: true, force: true });
+  rmSync("build", { recursive: true, force: true });
+  vercel(["build", "--prod"], {
+    stdio: "inherit",
+    env: { ...process.env, DININGFM_SNAPSHOT: NEXT_SNAPSHOT_PATH },
+  });
+}
+
+function filesUnder(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) continue;
+    if (entry.isDirectory()) files.push(...filesUnder(full));
+    else files.push(full);
+  }
+  return files;
+}
+
+function envValues(file: string): [string, string][] {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .map((line) => line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/))
+    .filter((m): m is RegExpMatchArray => m !== null)
+    .map((m): [string, string] => [
+      m[1],
+      m[2].trim().replace(/^(["'])(.*)\1$/, "$2"),
+    ])
+    .filter(([key, value]) => !PUBLIC_ENV_KEYS.has(key) && value.length >= 12);
+}
+
+// Checks the build output before anything leaves this machine.
+export function checkOutput(snapshot: Snapshot): void {
+  const problems: string[] = [];
+  const config = JSON.parse(readFileSync(`${OUTPUT_DIR}/config.json`, "utf8"));
+  if (!config.images?.sizes?.length) {
+    problems.push("config.json has no images settings (vercel.json images)");
+  }
+  const home = readFileSync(`${OUTPUT_DIR}/static/index.html`, "utf8");
+  if (!home.includes("/_vercel/image?")) {
+    problems.push(
+      "the home page does not use /_vercel/image (image optimization is off)"
+    );
+  }
+
+  const newest = snapshot.episodes[0];
+  const pages = snapshot.episodes.filter((e) =>
+    existsSync(`${OUTPUT_DIR}/static/episodes/${e.id}/index.html`)
+  ).length;
+  if (pages !== snapshot.episodes.length) {
+    problems.push(
+      `${pages} of ${snapshot.episodes.length} episode pages were prerendered`
+    );
+  }
+  const sitemap = readFileSync(`${OUTPUT_DIR}/static/sitemap.xml`, "utf8");
+  if (!sitemap.includes(`/episodes/${newest.id}<`)) {
+    problems.push(`sitemap.xml does not list episode ${newest.id}`);
+  }
+
+  // Functions reference project files through filePathMap; those are
+  // uploaded too.
+  const uploaded = new Set(filesUnder(OUTPUT_DIR));
+  for (const file of [...uploaded]) {
+    if (path.basename(file) !== ".vc-config.json") continue;
+    const functionConfig = JSON.parse(readFileSync(file, "utf8"));
+    for (const source of Object.values<string>(
+      functionConfig.filePathMap ?? {}
+    )) {
+      uploaded.add(source);
+      if (source.endsWith(".node")) {
+        problems.push(
+          `native module in a function: ${source} (built for this machine)`
+        );
+      }
+    }
+  }
+  for (const file of uploaded) {
+    if (file.startsWith("data/") || file.includes("/data/episodes")) {
+      problems.push(`the snapshot is part of a function: ${file}`);
+    }
+  }
+
+  const secrets = [
+    ...envValues(".env"),
+    ...envValues(".vercel/.env.production.local"),
+  ];
+  const leaked = new Set<string>();
+  for (const file of uploaded) {
+    const content = readFileSync(file, "latin1");
+    for (const [key, value] of secrets) {
+      if (content.includes(value)) leaked.add(key);
+    }
+  }
+  if (leaked.size > 0) {
+    problems.push(
+      `values of ${[...leaked].join(", ")} appear in the build output`
+    );
+  }
+
+  if (problems.length > 0) {
+    throw new ReleaseError(
+      `the build output is not ready:\n  ${problems.join("\n  ")}`
+    );
+  }
+  console.log(
+    `${pages} episode pages, images optimized, ${uploaded.size} files, no secrets found`
+  );
+}
+
+function summarize(next: Snapshot, previous: Snapshot | null): void {
+  const newest = next.episodes[0];
+  console.log(`Episodes:       ${next.episodes.length}`);
+  console.log(
+    `Newest:         ${newest.id}. ${newest.title} (${newest.publishedAt.slice(0, 10)})`
+  );
+  if (!previous) {
+    console.log(
+      "Last release:   none recorded on this machine (first release)"
+    );
+    return;
+  }
+  const diff = diffSnapshots(previous, next);
+  console.log(
+    `Last release:   ${previous.episodes.length} episodes, newest ${diff.previousLatestId} (${previous.generatedAt})`
+  );
+  console.log(`Added:          ${diff.added.join(", ") || "none"}`);
+  console.log(`Changed:        ${diff.changed.join(", ") || "none"}`);
+}
+
+async function confirm(): Promise<boolean> {
+  const prompt = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  const answer = await prompt.question(
+    '\nType "release" to deploy this to production: '
+  );
+  prompt.close();
+  return answer.trim() === "release";
+}
+
+async function fetchStatus(
+  url: string
+): Promise<{ status: number; body: string }> {
+  const response = await fetch(url, { redirect: "manual" });
+  return { status: response.status, body: await response.text() };
+}
+
+// 5. The production domain serves the new build.
+async function checkProduction(
+  snapshot: Snapshot,
+  deploymentUrl: string
+): Promise<void> {
+  const newest = snapshot.episodes[0];
+  const checks: [string, number, string?][] = [
+    ["/", 200, `/episodes/${newest.id}"`],
+    [`/episodes/${newest.id}`, 200, `${PRODUCTION_URL}/episodes/${newest.id}"`],
+    ["/episodes/page/2", 200],
+    ["/sitemap.xml", 200, `/episodes/${newest.id}<`],
+    ["/feed", 302],
+    ["/episodes/999999", 404],
+  ];
+  let failures: string[] = [];
+  // The domain can take a moment to move to the new deployment.
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    failures = [];
+    for (const [pathname, status, text] of checks) {
+      const result = await fetchStatus(`${PRODUCTION_URL}${pathname}`);
+      if (result.status !== status || (text && !result.body.includes(text))) {
+        failures.push(
+          `${pathname}: HTTP ${result.status}${text ? `, expected to contain ${text}` : ""}`
+        );
+      }
+    }
+    if (failures.length === 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+  }
+  if (failures.length > 0) {
+    throw new ReleaseError(
+      `${PRODUCTION_URL} does not serve the new build yet:\n  ${failures.join("\n  ")}\n` +
+        `If production was rolled back earlier, new deployments are not assigned to the domain\n` +
+        `automatically: run \`npx ${VERCEL_CLI} promote ${deploymentUrl}\`. To go back to the\n` +
+        `previous version instead, see README, "Rolling back".`
+    );
+  }
+  console.log(`${PRODUCTION_URL}: ${checks.map(([p]) => p).join(", ")} OK`);
+}
+
+async function main(args: string[]): Promise<void> {
+  const dryRun = args.includes("--dry-run");
+  const skipGit = args.includes("--skip-git-check");
+  const skipFeed = args.includes("--skip-feed-check");
+  if (skipGit && !dryRun) {
+    throw new ReleaseError("--skip-git-check is only allowed with --dry-run");
+  }
+
+  step("1/5 Checking the checkout");
+  checkGit(skipGit);
+
+  step("2/5 Making the episode snapshot (one database query)");
+  const { next, previous } = await makeSnapshot(skipFeed);
+
+  step("3/5 Building for production");
+  build();
+  checkOutput(next);
+
+  step("4/5 Summary");
+  summarize(next, previous);
+  if (dryRun) {
+    console.log(
+      `\nDry run: nothing was deployed. The build is in ${OUTPUT_DIR}.`
+    );
+    return;
+  }
+  if (!(await confirm())) {
+    console.log("Not deployed.");
+    return;
+  }
+
+  step("5/5 Deploying to production");
+  const deploymentUrl = vercel(["deploy", "--prebuilt", "--prod"])
+    .split("\n")
+    .filter((line) => line.startsWith("https://"))
+    .at(-1);
+  if (!deploymentUrl)
+    throw new ReleaseError("could not read the deployment URL");
+  console.log(`Deployment: ${deploymentUrl}`);
+
+  // Production now serves this snapshot; it is the base of the next release.
+  if (existsSync(FULL_SNAPSHOT_PATH)) {
+    copyFileSync(FULL_SNAPSHOT_PATH, PREVIOUS_SNAPSHOT_PATH);
+  }
+  renameSync(NEXT_SNAPSHOT_PATH, FULL_SNAPSHOT_PATH);
+
+  await checkProduction(next, deploymentUrl);
+  console.log("\nReleased.");
+}
+
+if (import.meta.main) {
+  main(process.argv.slice(2)).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`\nrelease: stopped.\n${message}`);
+    process.exit(1);
+  });
+}

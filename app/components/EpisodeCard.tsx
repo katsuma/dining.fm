@@ -1,6 +1,6 @@
 import { Link, href } from "react-router";
 import { CirclePlay } from "lucide-react";
-import { type Episode } from "@prisma/client";
+import type { Episode } from "@/types/episode";
 import { PublishedDate } from "@/utils/PublishedDate";
 import { IoCalendarOutline } from "react-icons/io5";
 import { FaRegClock } from "react-icons/fa";

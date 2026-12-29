@@ -1,8 +1,8 @@
 import { Link, href, type LoaderFunction, useLoaderData } from "react-router";
-import { type Episode } from "@prisma/client";
+import type { Episode } from "@/types/episode";
 import type { Route } from "./+types/home";
 
-import prisma from "@/utils/prisma";
+import { listEpisodes } from "@/data/episodes.server";
 import { assertPrerendering } from "@/utils/prerender.server";
 import { buildMeta } from "@/utils/meta";
 import { buildCacheHeaders, CACHE_CONTROL_SHORT } from "@/utils/cacheHeaders";
@@ -18,19 +18,7 @@ import { ExternalLink, Link2 } from "lucide-react";
 export const loader: LoaderFunction = async () => {
   assertPrerendering();
 
-  const episodes = await prisma.episode.findMany({
-    orderBy: [{ id: "desc" }],
-    take: 3,
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      publishedAt: true,
-      imageUrl: true,
-      enclosureUrl: true,
-      duration: true,
-    },
-  });
+  const episodes = listEpisodes({ take: 3 });
   return { episodes };
 };
 

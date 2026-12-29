@@ -21,7 +21,6 @@ dining.fm is a modern podcast website built with React Router v7, TypeScript, an
 
 ### Database
 
-- `npx prisma generate` - Generate Prisma client (runs automatically after npm install)
 - `npx prisma studio` - Open Prisma Studio for database management
 - `npx prisma migrate dev` - Run database migrations in development
 
@@ -31,11 +30,12 @@ dining.fm is a modern podcast website built with React Router v7, TypeScript, an
 - `./scripts/transcribe` - Generate episode transcriptions using AI
 - `./scripts/summarize-episode` - Create AI-powered episode summaries
 - `./scripts/assign-episode-service-id` - Sync episode IDs across platforms (Spotify, Apple Podcasts, YouTube)
-- `./scripts/redeploy` - Trigger a Vercel deployment (Deploy Hook) so DB changes reach the prerendered pages
+- `./scripts/release` - Snapshot the episodes from the DB, build and deploy production (the only way production changes; `--dry-run` to stop before deploying)
+- `./scripts/snapshot sample` - Refresh the committed sample data used by Preview builds
 
-### Prerendering
+### Prerendering and the episode snapshot
 
-Pages that read the database are prerendered at build time (`prerender` in `react-router.config.ts`). Their loaders call `assertPrerendering()` (`app/utils/prerender.server.ts`) first, so at runtime they return 404 instead of querying the database. When adding a route that reads the database, add its paths to the prerender list and call `assertPrerendering()` in its loader.
+The site never reads the database. Pages that show episodes are prerendered at build time (`prerender` in `react-router.config.ts`) from a JSON snapshot (`app/data/snapshot.ts`): `scripts/release` makes a full one from the DB for production; Preview, CI and fresh clones use the committed `data/sample-episodes.json`. Loaders get episodes from `app/data/episodes.server.ts` and call `assertPrerendering()` (`app/utils/prerender.server.ts`) first, so at runtime they return 404. When adding a route that shows episodes, add its paths to the prerender list and call `assertPrerendering()` in its loader. Merging to `main` does not deploy.
 
 ## Architecture
 
@@ -78,7 +78,7 @@ Content is sanitized using DOMPurify and sanitize-html. Always sanitize user-gen
 
 ### TypeScript Integration
 
-- Prisma generates type-safe database client
+- Episode types are defined in `app/types/episode.ts` (the app no longer uses the Prisma client; `prisma/schema.prisma` documents the table)
 - React Router generates route types automatically
 - Custom types defined in `app/types/`
 
