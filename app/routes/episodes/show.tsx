@@ -216,11 +216,11 @@ function EpisodeDetail() {
         <div className="h-[5px] rounded-full bg-orange border border-black mb-4" />
         <div className="flex items-center space-x-4">
           <p className="flex items-center gap-1 font-numeric text-[14px] text-black tracking-[-0.42px]">
-            <IoCalendarOutline className="size-4" />
+            <IoCalendarOutline className="size-4" aria-hidden="true" />
             {PublishedDate.parse(episode.publishedAt.toISOString())}
           </p>
           <p className="flex items-center gap-1 font-numeric text-[14px] text-black tracking-[-0.42px]">
-            <FaRegClock className="size-4" />
+            <FaRegClock className="size-4" aria-hidden="true" />
             {Duration.parse(episode.duration)}
           </p>
         </div>

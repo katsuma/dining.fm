@@ -66,7 +66,7 @@ const Footer = () => {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 text-[14px] font-bold text-text-link tracking-[-0.42px] no-underline border-b-0 transition-all duration-200 hover:text-orange hover:border-b-2 hover:border-orange"
                   >
-                    <link.icon className="size-4 shrink-0" />
+                    <link.icon className="size-4 shrink-0" aria-hidden="true" />
                     {link.name}
                   </a>
                 </li>
@@ -84,7 +84,7 @@ const Footer = () => {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 text-[14px] font-bold text-text-link tracking-[-0.42px] no-underline border-b-0 transition-all duration-200 hover:text-orange hover:border-b-2 hover:border-orange"
                   >
-                    <link.icon className="size-4 shrink-0" />
+                    <link.icon className="size-4 shrink-0" aria-hidden="true" />
                     {link.name}
                   </a>
                 </li>
