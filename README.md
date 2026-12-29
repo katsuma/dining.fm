@@ -139,11 +139,28 @@ What is written there always wins. Whatever cannot be placed as written (an unkn
 - Shots over the opening theme change on its beats. Each place and each kind of scene (street, shop front, meal, ...) appears once if there is enough material; if one has to come back, another kind goes in between.
 - Parts of videos where the face of anyone but the hosts is large are not used, as far as Claude can tell from two stills per second. Check before publishing.
 
+### Moving mouths
+
+The background is a silent video of the illustration in which the mouth of whoever speaks moves. The confetti around the people floats slowly up and down all the time, each piece at its own pace; everything else stands still. It lies next to the results as `<episode> 背景 口の動き <key>.mp4`, and is used again as long as the audio and the illustration stay the same. Keep it: the `.fcpxml` links to it. For 36 minutes it takes about four minutes to make and 225 MB. When you cut or move the audio in Final Cut Pro, cut the background along with it, or the mouths no longer fit.
+
+Who speaks is told from the level of the two raw tracks, aligned to the published mp3. Whoever is silent keeps the mouth of the illustration, which is open. While speaking, it changes between that one and two drawn ones, half open and closed.
+
+`--still-background` shows the plain illustration instead, with nothing moving. So does, with a warning, an episode where the two voices cannot be told apart, or an illustration whose mouths are not known. The same goes for `build` without the raw tracks; `make` needs them in any case.
+
+The values that fit one illustration only are in `scripts/lib/talking/mouths.json`, under the fingerprint of its pixels; the illustration itself is not in this repository. To add another one, run `video-rough-cut` with it, copy the fingerprint from the warning, and add an entry (all positions and widths in pixels of the illustration):
+
+- `mouths`: the first is of the first speaker in `scripts/lib/autocut/tracks.py`, the second of the other. `upper` and `lower` are points along the middle of the outline of the open mouth, both from its left corner to its right; `smile` is how far a closed mouth sags between the corners.
+- `line`, `inner_line`: width of the pen for the closed and for the half open mouth. `half`: how far the latter is open, where 1 is the mouth of the illustration.
+- `floating`: one pixel of each loose thing that floats. They have to lie on pure white and touch nothing else; how far each may go without touching anything is worked out. Without this, or if one of them is not a separate thing, only the mouths move.
+- `skin`, `inside`: colors around and inside the mouth. The skin around the mouth has to be a plain color.
+
+### What it needs
+
 It keeps going, with a warning, if there is no theme, no steady beat, no spec, no description or hardly any material. It needs the raw tracks of the episode, so episodes without a Logic Pro project are not supported. Photos must be HEIC, JPEG or PNG and videos MP4 or MOV; others are listed and left out. Only 1080p videos at 29.97 frames per second have been tried in Final Cut Pro.
 
 The requirements are those of `scripts/autocut`. Results contain conversation text and local paths, so keep `VIDEO_OUT_DIR` outside this repository.
 
-Tests: `uv run --python 3.12 --with pytest --with numpy --with pillow pytest tests/videocut`
+Tests: `uv run --python 3.12 --with pytest --with numpy --with pillow pytest tests/videocut tests/talking`
 
 ---
 

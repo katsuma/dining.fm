@@ -295,7 +295,11 @@ def make(args):
     media = place.around(place.around(shots, opening, 1), extra)
     captions = place.around(fixed["captions"], captions)
     media, captions = place.finish(media, captions, lambda n: timeline.image_size(args.media / n), focus)
-    placement = {"end": speech.end, "chapters": named, "media": media, "captions": captions, "candidates": spare,
+    moving = None
+    if not args.plan:
+        moving, problem = timed("mouths", film, args, args.take, speech.end, picture)
+        problems += [problem] if problem else []
+    placement = {"end": speech.end, "take": args.take, "chapters": named, "media": media, "captions": captions, "candidates": spare,
                  "problems": problems, "theme": beats}
     saved = args.out / f"{args.name}.json"
     saved.write_text(json.dumps(placement, ensure_ascii=False, indent=1))
@@ -303,7 +307,7 @@ def make(args):
     for p in problems:
         log(f"要確認: {p}")
     if not args.plan:
-        timed("build", render, args, placement, picture)
+        timed("build", render, args, placement, picture, moving)
     log(f"total: {time.monotonic() - started:.1f}s")
 
 
@@ -325,22 +329,46 @@ def write_report(args, placement, items, fill):
     print(args.out / f"{args.name}.json", path, sep="\n")
 
 
-def render(args, placement, picture):
+def film(args, take, end, picture):
+    """(video of the background in which mouths move or None, what to tell the user or None)."""
+    from autocut.tracks import find_tracks
+    from talking import film as talking, mouths
+    if args.still_background:
+        return None, None
+    try:
+        tracks, take = find_tracks(setting("MP3_DIR") / f"{args.episode}.logicx", take)
+        cache = args.out / "cache"
+        cache.mkdir(exist_ok=True)
+        moving, floats = talking.make(picture, episode_mp3(args), tracks, cache / f"alignment-{take}.json", end,
+                                      args.out, f"{args.episode} 背景 口の動き")
+        return moving, None if floats else "このイラストは紙吹雪などを切り分けられないため、口だけが動きます"
+    except mouths.Unknown as error:
+        why = f"このイラストの口の位置が登録されていません(README の Moving mouths を参照。識別子は {error})"
+    except (SystemExit, Exception) as error:  # whatever it is, a still background is better than no rough cut
+        why = str(error)
+    return None, f"口の動きを付けられなかったため、背景は静止画です: {why}"
+
+
+def render(args, placement, picture, moving):
     from videocut import preview, timeline
     audio = episode_mp3(args)
     xml, mp4 = args.out / f"{args.name}.fcpxml", args.out / f"{args.name}.mp4"
-    xml.write_text(timeline.render(args.name, placement, audio, picture, args.media))
+    xml.write_text(timeline.render(args.name, placement, audio, picture, args.media, moving))
     print(xml)
     if not args.no_preview:
         with tempfile.TemporaryDirectory() as work:
-            preview.render(placement, audio, picture, args.media, mp4, Path(work))
+            preview.render(placement, audio, picture, args.media, mp4, Path(work), moving)
         print(mp4)
 
 
 def build(args):
     placement = json.loads(args.placement.read_text())
     args.name = fresh(args)
-    render(args, placement, background(args))
+    picture = background(args)
+    moving, problem = film(args, args.take or placement.get("take"), placement["end"], picture)
+    if problem:
+        log(f"要確認: {problem}")
+    render(args, placement, picture, moving)
 
 
 def compare(args):
@@ -373,13 +401,14 @@ def main():
         if name in ("make", "build"):
             p.add_argument("--name", help="name of the files, the event and the project (default: '<episode> 粗編集', numbered)")
             p.add_argument("--background", type=Path, help="background illustration (default: VIDEO_BACKGROUND)")
+            p.add_argument("--still-background", action="store_true", help="a plain picture: no moving mouths, no floating confetti")
+            p.add_argument("--take", type=int, help="NN of '<speaker> #NN.aif' when there are several")
             p.add_argument("--no-preview", action="store_true", help="do not render the .mp4")
         return p
 
     command("template", template)
     p = command("make", make)
     p.add_argument("--end", type=float, help="seconds of the episode to cover (default: all of it)")
-    p.add_argument("--take", type=int, help="NN of '<speaker> #NN.aif' when there are several")
     p.add_argument("--spec", type=Path, help="spec file, if not the one among the photos and videos")
     p.add_argument("--description", type=Path, help="text with 'MM:SS title' chapters (default: the RSS feed)")
     p.add_argument("--summary", type=Path, help="JSON of rebuild-summary (default: OUT_DIR/<episode>_local.json)")

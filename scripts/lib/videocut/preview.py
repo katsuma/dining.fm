@@ -38,7 +38,7 @@ def _write(canvas, item, style):
         anchor="rs" if style["align"] == "right" else "ms", stroke_width=3, stroke_fill="white")
 
 
-def render(placement, audio, background, media_dir, out, work):
+def render(placement, audio, background, media_dir, out, work, film=None):
     work.mkdir(parents=True, exist_ok=True)
     f = lambda s: round(s * FPS)
     total = f(placement["end"])
@@ -62,9 +62,10 @@ def render(placement, audio, background, media_dir, out, work):
         on = lambda items: [i for i in items if f(i["start"]) <= a < f(i["end"])]
         shown = on(media)[-1:]
         moving = shown and Path(shown[0]["file"]).suffix.lower() in VIDEO
-        layer = Image.new("RGBA", (W, H)) if moving else base.copy()
+        layer = Image.new("RGBA", (W, H)) if moving or film else base.copy()
         if shown and not moving:
             _place(layer, still(shown[0]["file"]), shown[0].get("scale", 1), shown[0].get("position", (0, 0)))
+        behind = film and not moving and layer.getchannel("A").getextrema()[0] < 255  # the film can be seen
         for items, style in ((chapters, CHAPTER_STYLE), (captions, CAPTION_STYLE)):
             for i in on(items):
                 _write(layer, i, style)
@@ -76,9 +77,12 @@ def render(placement, audio, background, media_dir, out, work):
             w, h, _ = video_format(probe(path)[0]["video"])
             source, graph = ["-ss", at, "-i", path, "-i", picture], f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,fps={FPS},setsar=1"
             if w * H != h * W:  # the background shows beside it, and every part has the same size
-                source += ["-loop", 1, "-framerate", 1, "-i", ground]
-                graph += f"[s];[2:v][s]overlay=(W-w)/2:(H-h)/2:eof_action=repeat,fps={FPS}"
+                source += ["-ss", a / FPS, "-i", film] if film else ["-loop", 1, "-framerate", 1, "-i", ground]
+                graph += f"[s];[2:v]scale={W}:{H}[g];[g][s]overlay=(W-w)/2:(H-h)/2:eof_action=repeat,fps={FPS}"
             source += ["-filter_complex", graph + "[v];[v][1:v]overlay,format=yuv420p"]
+        elif behind:
+            source = ["-ss", a / FPS, "-i", film, "-i", picture, "-filter_complex",
+                      f"[0:v]scale={W}:{H},fps={FPS},setsar=1[v];[v][1:v]overlay,format=yuv420p"]
         else:
             source = ["-loop", 1, "-framerate", FPS, "-i", picture, "-vf", "format=yuv420p", "-tune", "stillimage"]
 
@@ -86,7 +90,7 @@ def render(placement, audio, background, media_dir, out, work):
             _run(*source, "-frames:v", frames, "-an", "-r", FPS, "-c:v", "libx264", "-preset", "veryfast",
                  "-threads", 4, "-crf", 20, "-video_track_timescale", 30000, part)
             return part
-        times, rest = (0, b - a) if moving else divmod(b - a, UNIT)
+        times, rest = (0, b - a) if moving or behind else divmod(b - a, UNIT)
         if times:
             parts += [encode(UNIT, part)] * times
         if rest:

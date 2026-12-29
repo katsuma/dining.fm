@@ -128,7 +128,8 @@ def at_span(item):
     return f'{(frame(item["end"]) - frame(item["start"])) * 100}/6000s'
 
 
-def render(name, placement, audio, background, media_dir):
+def render(name, placement, audio, background, media_dir, film=None):
+    """`film` is a silent video, as long as the placement, to show instead of the still `background`."""
     formats, assets, clips, ids, shapes = [], [], [], {}, {}
     url = lambda p: quoteattr("file://" + quote(str(Path(p).resolve())))
 
@@ -169,8 +170,13 @@ def render(name, placement, audio, background, media_dir):
     end = placement["end"]
     kinds, length = probe(audio)
     sound = kinds["audio"]
-    clips.append(f'<video ref="{still(Path(background))}" lane="{BACKGROUND}" offset="0s" name="背景" '
-                 f'start="{STILL_START}" duration="{at(end)}"/>\n')
+    if film:
+        i, start, _, _, _, _, shape = video(Path(film))
+        clips.append(f'<asset-clip ref="{i}" lane="{BACKGROUND}" offset="0s" name="背景" start="{_time(start)}" '
+                     f'duration="{at(end)}" format="{shapes[shape]}" tcFormat="NDF"/>\n')
+    else:
+        clips.append(f'<video ref="{still(Path(background))}" lane="{BACKGROUND}" offset="0s" name="背景" '
+                     f'start="{STILL_START}" duration="{at(end)}"/>\n')
     for m in placement["media"]:
         path = Path(media_dir) / m["file"]
         span = at_span(m)
