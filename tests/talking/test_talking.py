@@ -149,6 +149,21 @@ def test_between_two_things_there_is_only_as_much_movement_as_fits():
     assert 2 * thing["reach"] == pytest.approx(82 - 76 + 90 - 87 - 2 * drift.CLEAR)
 
 
+@pytest.mark.parametrize("top", [0, 2, 50, 96, 104])  # the last one ends at the bottom edge
+def test_near_an_edge_a_thing_stays_whole_and_inside(top):
+    picture = np.full((108, 192, 3), 255, np.uint8)
+    picture[top:top + 4, 0:10] = 0
+    rest, (thing,) = drift.lift(picture, [[5, top + 1]])
+    lows = [drift.height(thing, n / 30) for n in range(300)]
+    assert top + min(lows) >= 0 and top + 4 + max(lows) <= 108
+    assert thing["reach"] >= 2  # there is always room on the other side
+    floating = drift.Floating([thing], (192, 108), (384, 216))
+    base = np.concatenate([np.round(p).astype(np.uint8).ravel() for p in drift.planes(rest.repeat(2, 0).repeat(2, 1))])
+    for n in range(0, 300, 7):
+        ink = 235.0 - floating.add(base, n / 30)[:384 * 216]
+        assert ink.sum() == pytest.approx(219 * 160, rel=0.06)
+
+
 @pytest.mark.parametrize("seed", [[0, 0], [50, 100], [500, 5]])  # paper, the table, outside
 def test_what_cannot_be_told_apart_does_not_float(seed):
     with pytest.raises(drift.Attached):

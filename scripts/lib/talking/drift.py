@@ -14,6 +14,7 @@ RANGE = (4.0, 8.0)   # pixels of the illustration between the highest and the lo
 PERIOD = (4.0, 9.0)  # seconds
 CLEAR = 3            # pixels that stay free around a thing; drawing it between two pixels reaches this far
 STEPS = 32           # positions per pixel of the video; finer than can be seen
+PAPER = 32           # white pixels added around the picture of a thing, for drawing it near the edge
 LARGE = 0.02         # share of the picture; anything larger is not a loose thing
 
 
@@ -43,11 +44,13 @@ def _piece(ink, seed):
 
 def _spread(mask, up, down, aside=0):
     """The mask, with everything it covers when moved this many pixels."""
-    out = mask.copy()
+    edge = max(up, down, aside)
+    wide = np.pad(mask, edge)  # or what leaves on one side would come back on the other
+    out = wide.copy()
     for dy in range(-up, down + 1):
         for dx in range(-aside, aside + 1):
-            out |= np.roll(mask, (dy, dx), (0, 1))
-    return out
+            out |= np.roll(wide, (dy, dx), (0, 1))
+    return out[edge:out.shape[0] - edge, edge:out.shape[1] - edge]
 
 
 def _room(mask, others, most):
@@ -55,12 +58,11 @@ def _room(mask, others, most):
     if (_spread(mask, 0, 0, CLEAR) & others).any():
         return 0.0, 0.0
     ys, out = np.nonzero(mask.any(1))[0], []
-    # Drawing it needs as much again beyond the furthest position.
     for way, edge in ((-1, ys[0]), (1, len(mask) - 1 - ys[-1])):
-        free = most = min(most, max(0.0, (edge - 8) / 2))
-        for far in range(1, math.ceil(most) + CLEAR + 1):
+        free = min(most, max(0.0, float(edge - CLEAR)))
+        for far in range(1, min(math.ceil(most) + CLEAR, int(edge)) + 1):
             if (_spread(mask, *((far, 0) if way < 0 else (0, far)), CLEAR) & others).any():
-                free = min(most, max(0.0, far - 1.0 - CLEAR))
+                free = min(free, max(0.0, far - 1.0 - CLEAR))
                 break
         out.append(free)
     return tuple(out)
@@ -95,8 +97,8 @@ def lift(art, seeds):
         span = min(span, up + down)
         middle = float(np.clip(0, span / 2 - up, down - span / 2))  # beside its place if there is no room on one side
         reached[k] = _spread(mask, math.ceil(span / 2 - middle), math.ceil(span / 2 + middle))
-        alone = np.full_like(art, 255)
-        alone[mask] = art[mask]
+        alone = np.pad(np.where(mask[..., None], art, 255).astype(np.uint8), ((PAPER, PAPER), (PAPER, PAPER), (0, 0)),
+                       constant_values=255)
         ys, xs = np.nonzero(mask)
         things.append({"picture": Image.fromarray(alone), "reach": span / 2, "middle": middle, "period": period,
                        "phase": phase, "box": (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)})
@@ -135,10 +137,7 @@ class Floating:
         if step not in self.known[k]:
             x0, y0, x1, y1 = self.boxes[k]
             picture, down = self.things[k]["picture"], step / STEPS
-            source = [x0 / self.scale, (y0 - down) / self.scale, x1 / self.scale, (y1 - down) / self.scale]
-            source[1], source[3] = max(0, source[1]), min(picture.height, source[3])
-            if not math.isclose(source[3] - source[1], (y1 - y0) / self.scale):
-                raise Attached("too close to the edge of the picture")
+            source = [v / self.scale + PAPER for v in (x0, y0 - down, x1, y1 - down)]
             # Always taken from the original at the exact position, so lines look alike wherever they are.
             drawn = np.array(picture.resize((x1 - x0, y1 - y0), Image.LANCZOS, box=source))
             self.known[k][step] = [np.round(p - white).astype(np.int16)
