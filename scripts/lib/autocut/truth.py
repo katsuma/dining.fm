@@ -78,12 +78,15 @@ def _fit(mix, a, b, offset, t0, t1):
 
 
 def recover(mix_path, track_paths, cache_file=None):
-    """Return {range, cuts, pieces, unmatched, length}: the raw span the episode covers, what was removed from it,
-    the raw spans [start, end] that were aired, in the order of the episode, and the spans of the
-    episode itself, `length` seconds long, that were found nowhere in the raw tracks."""
+    """Return {range, cuts, pieces, starts, unmatched, length}: the raw span the episode covers, what was removed
+    from it, the raw spans [start, end] that were aired, in the order of the episode, the second of the
+    episode at which each of them starts, and the spans of the episode itself, `length` seconds long,
+    that were found nowhere in the raw tracks."""
     if cache_file and cache_file.exists():
         if audio.is_cached(cache_file, (mix_path, *track_paths)):
-            return json.loads(cache_file.read_text())
+            kept = json.loads(cache_file.read_text())
+            if "starts" in kept:  # older files lack it
+                return kept
 
     a, b = map(_bandpass, audio.same_length([audio.load(p, RATE) for p in track_paths]))
     mix = _bandpass(audio.load(mix_path, RATE))
@@ -176,9 +179,11 @@ def recover(mix_path, track_paths, cache_file=None):
     if not aired:
         raise RuntimeError("the published episode could not be aligned with the raw tracks")
     first, last = runs[aired[0]], runs[aired[-1]]
+    starts = [piece[0] - states[p]["off"] / RATE for piece, (_, _, p) in zip(pieces, runs)]
     result = {"range": [round(first[0] * HOP + states[first[2]]["off"] / RATE, 3),
                         round(last[1] * HOP + states[last[2]]["off"] / RATE, 3)],
               "cuts": cuts, "pieces": [[round(x, 3) for x in piece] for piece in pieces],
+              "starts": [round(float(x), 3) for x in starts],
               "unmatched": unmatched, "length": round(hops * HOP, 3)}
     if cache_file:
         cache_file.parent.mkdir(parents=True, exist_ok=True)
