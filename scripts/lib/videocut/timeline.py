@@ -71,7 +71,10 @@ def video_format(stream):
 
 def frame_count(stream, length):
     """Frames of a video; some files only tell the length of the whole file."""
-    return int(stream.get("nb_frames") or float(stream.get("duration") or length) * RATES[video_format(stream)[2]])
+    if stream.get("nb_frames"):
+        return int(stream["nb_frames"])
+    seconds = float(stream.get("duration") or length)
+    return round(seconds * RATES[video_format(stream)[2]])
 
 
 def video_length(path):
