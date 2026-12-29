@@ -145,7 +145,7 @@ The background is a silent video of the illustration in which the mouth of whoev
 
 Who speaks is told from the level of the two raw tracks, aligned to the published mp3. Whoever is silent keeps the mouth of the illustration, which is open. While speaking, it changes between that one and two drawn ones, half open and closed.
 
-`--still-background` shows the plain illustration instead, with nothing moving. So does, with a warning, an episode without raw tracks, one where the two voices cannot be told apart, or an illustration whose mouths are not known.
+`--still-background` shows the plain illustration instead, with nothing moving. So does, with a warning, an episode where the two voices cannot be told apart, or an illustration whose mouths are not known. The same goes for `build` without the raw tracks; `make` needs them in any case.
 
 The values that fit one illustration only are in `scripts/lib/talking/mouths.json`, under the fingerprint of its pixels; the illustration itself is not in this repository. To add another one, run `video-rough-cut` with it, copy the fingerprint from the warning, and add an entry (all positions and widths in pixels of the illustration):
 
