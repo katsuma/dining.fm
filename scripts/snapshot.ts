@@ -14,6 +14,7 @@
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 
 import {
@@ -177,7 +178,8 @@ async function main(args: string[]): Promise<void> {
   );
 }
 
-if (import.meta.main) {
+// import.meta.main needs Node 24.2+; this works on every Node 24.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main(process.argv.slice(2)).catch((error: unknown) => {
     console.error(`snapshot: ${(error as Error).message}`);
     process.exit(1);

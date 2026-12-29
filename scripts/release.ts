@@ -25,6 +25,7 @@ import {
 } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline/promises";
 
 import {
@@ -221,14 +222,12 @@ export function checkOutput(snapshot: Snapshot): void {
       functionConfig.filePathMap ?? {}
     )) {
       uploaded.add(source);
-      if (source.endsWith(".node")) {
-        problems.push(
-          `native module in a function: ${source} (built for this machine)`
-        );
-      }
     }
   }
   for (const file of uploaded) {
+    if (file.endsWith(".node")) {
+      problems.push(`native module: ${file} (built for this machine)`);
+    }
     if (file.startsWith("data/") || file.includes("/data/episodes")) {
       problems.push(`the snapshot is part of a function: ${file}`);
     }
@@ -408,7 +407,8 @@ async function main(args: string[]): Promise<void> {
   console.log("\nReleased.");
 }
 
-if (import.meta.main) {
+// import.meta.main needs Node 24.2+; this works on every Node 24.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main(process.argv.slice(2)).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`\nrelease: stopped.\n${message}`);
