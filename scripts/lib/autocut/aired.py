@@ -14,6 +14,10 @@ MAX_DIFF = 12.0  # dB; beyond this a word is no more certain
 TAIL = 25        # frames at the end of a word that tell who says it
 LONG = 200       # characters after which a turn is broken at the next full stop
 
+# What an ordinary episode has that is not in the raw tracks: the theme (26s) near the beginning, the
+# closing music (7-10s) at the very end, jingles and laughter (up to 3.5s); 1.6-3.5% of it altogether.
+THEME, CLOSING, JINGLE, SHARE = 30.0, 15.0, 5.0, 0.06
+
 
 def select(words, pieces, share=0.5, enough=0.12, late=0.2):
     """Words that were aired, in the order of the episode, with `at` in episode seconds.
@@ -41,6 +45,18 @@ def select(words, pieces, share=0.5, enough=0.12, late=0.2):
                 g["best"], g["at"] = y - x, float(at + x - a)
         out += [w | {"at": round(g["at"], 2)} for g in groups if g["held"] >= min(share * length, enough)]
     return sorted(out, key=lambda w: w["at"])
+
+
+def missing(unmatched, length):
+    """Spans [start, end] of the episode that may be conversation the transcript lacks; empty if all is ordinary."""
+    long = [s for s in unmatched if s[1] - s[0] > JINGLE]
+    if long and long[-1][1] > length - 5 and long[-1][1] - long[-1][0] <= CLOSING:
+        long.pop()
+    music = next((s for s in long if s[0] < length / 2 and THEME - 10 <= s[1] - s[0] <= THEME), None)
+    long = [s for s in long if s is not music]
+    if not long and sum(b - a for a, b in unmatched) > SHARE * length:
+        return unmatched  # many short ones
+    return long
 
 
 def speakers(words, levels):
