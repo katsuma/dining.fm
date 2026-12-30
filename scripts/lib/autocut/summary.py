@@ -195,7 +195,7 @@ def run(turns, names, description, terms, cache_dir, model, log=lambda message: 
             except Exception as error:  # whatever goes wrong here must not cost the other fields
                 log(f"{'WARNING' if last else 'Retrying'}: {name}: {error}")
                 errors[name] = str(error)
-        progress.advance()  # it will not be asked again
+        progress.advance(cached=False)  # it will not be asked again
         return otherwise
 
     def fix(span):

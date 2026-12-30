@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
 import progress  # noqa: E402
-from autocut import judge, transcript  # noqa: E402
+from autocut import judge, summary, transcript  # noqa: E402
+from videocut import place  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -115,6 +116,30 @@ def test_answers_from_the_cache_are_told_apart(folder, tmp_path, monkeypatch, ca
     ends = capfd.readouterr().err.splitlines()[1::2]
     assert "キャッシュ" not in ends[0]
     assert ends[1].endswith("キャッシュを使用") and ends[2].endswith("3問中2問はキャッシュ")
+
+
+def test_a_question_that_fails_is_not_taken_for_cached(folder, tmp_path, monkeypatch):
+    def summary_ask(prompt, schema, model, cache, read):
+        if "topics" in schema["properties"]:
+            raise RuntimeError
+        progress.advance(cached=True)
+        return []
+
+    def place_ask(prompt, schema, *_):
+        if "media" in schema["properties"]:
+            raise RuntimeError
+        progress.advance(cached=True)
+        return {"captions": []}
+    monkeypatch.setattr(summary.judge, "ask", summary_ask)
+    monkeypatch.setattr(place, "ask", place_ask)
+    speech = SimpleNamespace(lines=[{"start": 0, "end": 5, "text": "あ"}], end=10)
+    item = {"file": "a.jpg", "faces": "none", "kind": "view", "video": False, "what": "", "mood": "", "place": "", "usable": []}
+    with progress.run("autocut", "7", ["summary", "place"]):
+        with progress.step("summary"):
+            summary.run([{"who": 0, "text": "あ"}], ("a", "b"), "", "", tmp_path, "m")
+        with progress.step("place"):
+            place.suggest(speech, [item], {"media": [], "theme": [], "captions": []}, "", None, "m", tmp_path, [])
+    assert [t["cached"] for t in state(folder)["times"]] == [False, False]
 
 
 def test_failures_do_not_quote_the_conversation_or_settings(folder, monkeypatch, tmp_path):
