@@ -7,6 +7,7 @@ require 'logger'
 require 'base64'
 require 'open3'
 require 'optparse'
+require_relative 'lib/progress'
 require_relative 'lib/summary_method'
 
 Dotenv.load
@@ -100,6 +101,11 @@ def build_user_prompt(existing_description)
   PROMPT
 end
 
+# Steps of the local method. Those in the middle are the ones of lib/local-summary.
+DESCRIPTION = '説明文の取得'.freeze
+DATABASE = 'DB の更新'.freeze
+LOCAL_STEPS = [DESCRIPTION, '文字起こし', '音量の測定', '音源との位置合わせ', '名前の修正と要約'].freeze
+
 # The published description, trimmed like FeedImporter does. Reading it from the feed keeps
 # `--local --dry-run` away from the database.
 def description_from_feed(episode_number)
@@ -111,9 +117,10 @@ def description_from_feed(episode_number)
 end
 
 # Transcribe locally from the raw tracks and summarise with Claude. Returns the parsed result.
-def rebuild_locally(episode_number, take, logger)
-  description = description_from_feed(episode_number)
+def rebuild_locally(episode_number, take, logger, progress)
+  description = progress.step(DESCRIPTION) { description_from_feed(episode_number) }
   if description.empty?
+    progress.reason = '配信に回がないか、説明文がない'
     logger.error "Episode #{episode_number} is not in the feed, or has no description"
     exit 1
   end
@@ -123,8 +130,9 @@ def rebuild_locally(episode_number, take, logger)
   command = ["#{__dir__}/lib/local-summary", episode_number.to_s, '--out', output_json]
   command += ['--take', take.to_s] if take
   input = { description: description, known_terms: KNOWN_TERMS }.to_json
-  _, status = Open3.capture2(*command, stdin_data: input)
+  _, status = progress.hand_over { |env| Open3.capture2(env, *command, stdin_data: input) }
   unless status.success?
+    progress.reason = "local-summary が止まった (#{status.signaled? ? "signal #{status.termsig}" : "終了コード #{status.exitstatus}"})"
     logger.error "Local summary failed. No audio was sent anywhere; --gemini would upload the published mp3 instead"
     exit 1
   end
@@ -158,15 +166,19 @@ end
 logger.info "Method: #{method.name}, because #{method.reason}"
 
 if method.name == :local
-  result = rebuild_locally(episode_number, options[:take], logger)
-  if dry_run
-    logger.info "[DRY RUN] Skipping DB update"
-  elsif result['summary']
-    require_relative 'lib/setup'
-    Episode.select(:id, :number, :summary).find_by!(number: episode_number).update!(summary: result['summary'])
-    logger.info "Episode #{episode_number} summary updated in DB"
-  else
-    logger.warn "No summary, skipping DB update"
+  Progress.run('rebuild-summary', episode_number, LOCAL_STEPS + (dry_run ? [] : [DATABASE])) do |progress|
+    result = rebuild_locally(episode_number, options[:take], logger, progress)
+    if dry_run
+      logger.info "[DRY RUN] Skipping DB update"
+    elsif result['summary']
+      progress.step(DATABASE) do
+        require_relative 'lib/setup'
+        Episode.select(:id, :number, :summary).find_by!(number: episode_number).update!(summary: result['summary'])
+      end
+      logger.info "Episode #{episode_number} summary updated in DB"
+    else
+      logger.warn "No summary, skipping DB update"
+    end
   end
   exit
 end

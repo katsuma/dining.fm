@@ -5,6 +5,8 @@ import hashlib
 import json
 import subprocess
 
+import progress
+
 TIMEOUT = 900  # seconds
 
 
@@ -17,12 +19,16 @@ def ask(prompt, schema, model, cache_dir, pictures=(), read=lambda answer: answe
     cache = cache_dir / f"{key.hexdigest()[:20]}.json"
     if cache.exists():
         try:
-            return read(json.loads(cache.read_text()))
+            result = read(json.loads(cache.read_text()))
+            progress.advance(cached=True)
+            return result
         except Exception:
             pass  # unusable: ask again
     for last in (False, True):
         try:
-            return _ask(prompt, schema, model, cache, pictures, read)
+            result = _ask(prompt, schema, model, cache, pictures, read)
+            progress.advance(cached=False)
+            return result
         except RuntimeError:
             if last:
                 raise
@@ -41,7 +47,7 @@ def _ask(prompt, schema, model, cache, pictures, read):
             input=json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n",
             capture_output=True, text=True, timeout=TIMEOUT, cwd=cache.parent)
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f"claude -p gave no answer within {TIMEOUT}s") from None
+        raise progress.Failure(f"claude -p gave no answer within {TIMEOUT}s") from None
     replies = []
     for line in done.stdout.splitlines():
         try:
@@ -50,10 +56,10 @@ def _ask(prompt, schema, model, cache, pictures, read):
             pass
     reply = next((r for r in reversed(replies) if isinstance(r, dict) and r.get("type") == "result"), None)
     if done.returncode or reply is None:
-        raise RuntimeError(f"claude -p failed: {(done.stderr or done.stdout)[-500:]}")
+        raise progress.Failure("claude -p failed", (done.stderr or done.stdout)[-500:])
     answer = reply.get("structured_output")
     if reply.get("is_error") or answer is None:
-        raise RuntimeError(f"claude -p gave no usable answer: {str(reply.get('result'))[:500]}")
+        raise progress.Failure("claude -p gave no usable answer", str(reply.get("result"))[:500])
     result = read(answer)
     cache.write_text(json.dumps(answer, ensure_ascii=False))
     return result

@@ -8,6 +8,8 @@ fails costs its own field and nothing else.
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+import progress
+
 from . import judge
 
 CHUNK, CONTEXT = 5000, 6     # characters of transcript per question; lines of context around it
@@ -193,6 +195,7 @@ def run(turns, names, description, terms, cache_dir, model, log=lambda message: 
             except Exception as error:  # whatever goes wrong here must not cost the other fields
                 log(f"{'WARNING' if last else 'Retrying'}: {name}: {error}")
                 errors[name] = str(error)
+        progress.advance()  # it will not be asked again
         return otherwise
 
     def fix(span):
@@ -214,8 +217,10 @@ def run(turns, names, description, terms, cache_dir, model, log=lambda message: 
 
         return attempt(name, prompt, FIX_SCHEMA, read, [])
 
+    spans = chunks(turns)
+    progress.expect(len(spans) + len(FIELDS), unit="問")
     with ThreadPoolExecutor(4) as pool:
-        corrected, used = apply(turns, [r for part in pool.map(fix, chunks(turns)) for r in part])
+        corrected, used = apply(turns, [r for part in pool.map(fix, spans) for r in part])
         text = render(corrected, names)
         jobs = {k: pool.submit(attempt, k, prompt.format(lines=text, themes=THEMES, **given), schema, read, [] if k == "topics" else None)
                 for k, (prompt, schema, read) in FIELDS.items()}

@@ -156,6 +156,38 @@ Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), ffmpeg and the 
 
 Tests: `uv run --python 3.12 --with pytest --with numpy pytest tests/autocut`
 
+## Watching a long run
+
+`scripts/autocut`, the local method of `scripts/rebuild-summary`, and `scripts/video-rough-cut` take minutes. They tell on stderr which step they are at:
+
+```
+[1/7] 音量の測定: 6.6秒
+[2/7] 文字起こし 38% (16:01/41:43) 4分01秒経過
+```
+
+On a terminal the last line is updated in place; in a log a line is added once a minute at most. A percentage appears only where it is measured: seconds of audio transcribed, questions answered, seconds of video written. Other parts show the time that has passed, and the time left is never guessed. Steps that found their result in a cache say `キャッシュを使用`; a step that turns out not to be needed is skipped.
+
+The same is written to a file per run, so it can be seen from anywhere else on the Mac:
+
+```sh
+scripts/progress         # what is running, and the last five runs that ended
+scripts/progress 203     # of one episode
+scripts/progress --json  # the same for programs
+```
+
+| `state` | |
+|---|---|
+| `running` 実行中 | |
+| `silent` 応答なし | the process is there but has not updated its file for a minute; it does so every five seconds |
+| `done` 完了 | |
+| `failed` 失敗 | `reason` tells why |
+| `interrupted` 中断 | Ctrl-C, `kill`, or the terminal was closed |
+| `stopped` 停止 | the process is gone without having said so (`kill -9`, a crash, a restart), or has been silent for ten minutes |
+
+The files are in `~/.local/state/dining.fm/progress` (`PROGRESS_DIR` changes that) and are deleted after 30 days. They contain no conversation text and no settings, so the reason of a failure may only name the kind of error; the terminal shows all of it. Read them through `scripts/progress`: `silent` and `stopped` are worked out when reading.
+
+To report from a new step, see `scripts/lib/progress.py`. Tests: `uv run --python 3.12 --with pytest --with numpy --with pillow pytest tests/progress` (also needs Ruby).
+
 ## Rebuilding a summary
 
 `scripts/rebuild-summary <episode>` writes the summary, topics, `embedding_text` and transcript of an episode to `OUT_DIR`, and updates the summary in the database unless `--dry-run` is given. There are two methods, and the script prints which one it uses and why:

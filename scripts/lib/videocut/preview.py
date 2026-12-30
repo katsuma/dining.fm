@@ -9,6 +9,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+import progress
+
 from .timeline import CAPTION_STYLE, CHAPTER_STYLE, VIDEO, probe, video_format
 
 W, H, FPS = 1280, 720, 60
@@ -16,8 +18,20 @@ UNIT = FPS  # frames of a still picture that are encoded once and repeated
 FONTS = {"W4": "/System/Library/Fonts/ヒラギノ丸ゴ ProN W4.ttc", "W8": "/System/Library/Fonts/ヒラギノ角ゴシック W8.ttc"}
 
 
-def _run(*args):
-    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-y", *map(str, args)], check=True)
+def _run(*args, first=0):
+    """ffmpeg, telling how far it is; `first` is the frame of the whole at which its output starts."""
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-progress", "pipe:1", *map(str, args)]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as encoder:
+        try:
+            for line in encoder.stdout:
+                name, _, value = line.strip().partition("=")
+                if name == "frame" and value.isdigit():
+                    progress.at((first + int(value)) / FPS)
+        except BaseException:
+            encoder.kill()
+            raise
+    if encoder.returncode:
+        raise subprocess.CalledProcessError(encoder.returncode, command)
 
 
 def _place(canvas, picture, scale=1, position=(0, 0)):
@@ -56,6 +70,7 @@ def render(placement, audio, background, media_dir, out, work, film=None):
             stills[name] = Image.open(jpg).convert("RGB")
         return stills[name]
 
+    progress.expect(total / FPS, unit=progress.CLOCK)
     ground = work / "ground.png"
     base.save(ground)
     for n, (a, b) in enumerate(zip(edges, edges[1:])):
@@ -88,13 +103,15 @@ def render(placement, audio, background, media_dir, out, work, film=None):
 
         def encode(frames, part):
             _run(*source, "-frames:v", frames, "-an", "-r", FPS, "-c:v", "libx264", "-preset", "veryfast",
-                 "-threads", 4, "-crf", 20, "-video_track_timescale", 30000, part)
+                 "-threads", 4, "-crf", 20, "-video_track_timescale", 30000, part, first=a)
             return part
         times, rest = (0, b - a) if moving or behind else divmod(b - a, UNIT)
         if times:
             parts += [encode(UNIT, part)] * times
         if rest:
             parts.append(encode(rest, work / f"part{n:04}-rest.mp4"))
+        progress.at(b / FPS)
+    progress.expect(total / FPS, "音声と結合", progress.CLOCK)
     listing = work / "parts.txt"
     listing.write_text("".join(f"file '{p}'\n" for p in parts))
     _run("-f", "concat", "-safe", 0, "-i", listing, "-i", audio, "-map", "0:v", "-map", "1:a:0", "-t", total / FPS,

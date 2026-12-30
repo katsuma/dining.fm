@@ -10,6 +10,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+import progress
+
 from .ask import ask
 from .timeline import VIDEO, video_length
 
@@ -173,8 +175,10 @@ def recheck(items, folder, cache_dir, model):
         name = "-close-" + hashlib.sha256(repr(seconds).encode()).hexdigest()[:8]
         return _kept(cache_dir, path, name, lambda: _sheet(path, seconds))
 
+    batches = [doubtful[n:n + BATCH] for n in range(0, len(doubtful), BATCH)]
+    progress.expect(len(batches), unit="問")
     with ThreadPoolExecutor(2) as pool:
-        bad = {k: v for part in pool.map(look, [doubtful[n:n + BATCH] for n in range(0, len(doubtful), BATCH)])
+        bad = {k: v for part in pool.map(look, batches)
                for k, v in part.items()}
 
     def judged(i):
@@ -224,8 +228,10 @@ def scan(paths, cache_dir, model, log):
         video = path.suffix.lower() in VIDEO
         length = video_length(path) if video else 0
         kept = _kept(cache_dir, path, "", lambda: _sheet(path, _evenly(length)) if video else _picture(path))
+        progress.advance()
         return {"file": path.name, "video": video, "length": length, "look": kept}
 
+    progress.expect(len(paths), "読み込み", "件")
     items = [look(p) for p in paths]  # one video at a time
     log(f"{len(items)} photos and videos")
 
@@ -241,8 +247,10 @@ def scan(paths, cache_dir, model, log):
         return ask(PROMPT.format(listing=listing), SCHEMA, model, cache_dir / "claude",
                    [(i["file"], i["look"].read_bytes()) for i in batch], read)
 
+    batches = [items[i:i + BATCH] for i in range(0, len(items), BATCH)]
+    progress.expect(len(batches), "問い合わせ", "問")
     with ThreadPoolExecutor(4) as pool:
-        told = {k: v for part in pool.map(describe, [items[i:i + BATCH] for i in range(0, len(items), BATCH)])
+        told = {k: v for part in pool.map(describe, batches)
                 for k, v in part.items()}
     out = []
     for i in items:

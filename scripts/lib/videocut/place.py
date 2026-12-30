@@ -7,6 +7,8 @@ time comes from the transcript, not from the answer.
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
+import progress
+
 from .ask import ask
 from .spec import is_video
 from .speech import clock, plain
@@ -142,6 +144,7 @@ def suggest(speech, items, fixed, description, span, model, cache_dir, problems)
             return ask(prompt, schema, model, cache_dir)[name]
         except RuntimeError as error:
             problems.append(f"{what}を自動で補えませんでした。もう一度実行すると、ここだけやり直します({error})")
+            progress.advance()
             return []
 
     def media():
@@ -156,9 +159,11 @@ def suggest(speech, items, fixed, description, span, model, cache_dir, problems)
             description=description, fixed=listed("captions", start, end), before=show(before) or "なし", lines=show(part)),
             CAPTION_SCHEMA)
 
+    parts = _parts(lines)
+    progress.expect(len(parts) + bool(free), unit="問")
     with ThreadPoolExecutor(4) as pool:
         job = pool.submit(media)
-        texts = [a for part in pool.map(captions, _parts(lines)) for a in part]
+        texts = [a for part in pool.map(captions, parts) for a in part]
         pictures = job.result()
     numbers, spare = {n for n, _ in lines}, []
 

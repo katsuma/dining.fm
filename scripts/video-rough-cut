@@ -44,7 +44,6 @@ import os
 import re
 import sys
 import tempfile
-import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -57,8 +56,13 @@ FEED_URL = "https://anchor.fm/s/d89790f4/podcast/rss"  # as scripts/lib/importer
 FEW = 5  # photos and videos; with fewer, most of the episode shows the background
 
 
-def log(message):
-    print(message, file=sys.stderr, flush=True)
+import progress  # noqa: E402
+
+log = progress.log
+WORDS, ALIGN, CHAPTERS, MATERIALS, FACES, SCENES, PLACE, THEME, MOUTHS, XML, MP4 = (
+    "文字起こし", "音源との位置合わせ", "説明文の取得", "素材の説明", "顔の確認", "場面の分類", "素材と字幕の配置",
+    "テーマ曲の映像", "口の動き", "タイムラインの書き出し", "確認用 .mp4 の書き出し")
+SPEC = "指定ファイルの下書き"
 
 
 def setting(name, optional=False):
@@ -117,27 +121,29 @@ def hear(args, problems):
     mp3 = episode_mp3(args)
     tracks, take = find_tracks(setting("MP3_DIR") / f"{args.episode}.logicx", args.take)
     said = setting("AUTOCUT_DIR") / "cache" / (args.episode if take == 1 else f"{args.episode}-take{take}") / "words.json"
-    if not audio.is_cached(said, tracks):
-        log("Transcribing (slow the first time, cached afterwards)")
-    raw = transcript.transcribe(tracks, said)
+    with progress.step(WORDS):
+        raw = transcript.transcribe(tracks, said)
     cache = args.out / "cache"
     cache.mkdir(exist_ok=True)
     kept = cache / "speech.json"
-    heard = json.loads(kept.read_text()) if audio.is_cached(kept, (mp3, said, *tracks)) else {}
-    if heard.get("take") != take:
-        log("Aligning the episode with the raw tracks")
-        words, found = times.words(raw, mp3, tracks, cache / f"alignment-{take}.json")
-        if not words:
-            sys.exit("None of the transcript is in the published episode; is this the right take?")
-        span, beats = aired.theme(found["unmatched"], found["length"]), None
-        if span:
-            try:
-                beats = theme.analyse(mp3, span)
-            except RuntimeError as error:
-                log(error)
-        heard = {"take": take, "words": words, "length": found["length"], "theme": span, "beats": beats,
-                 "missing": aired.missing(found["unmatched"], found["length"])}
-        kept.write_text(json.dumps(heard, ensure_ascii=False))
+    with progress.step(ALIGN):
+        heard = json.loads(kept.read_text()) if audio.is_cached(kept, (mp3, said, *tracks)) else {}
+        if heard.get("take") == take:
+            progress.cached()
+        else:
+            progress.working()
+            words, found = times.words(raw, mp3, tracks, cache / f"alignment-{take}.json")
+            if not words:
+                sys.exit("None of the transcript is in the published episode; is this the right take?")
+            span, beats = aired.theme(found["unmatched"], found["length"]), None
+            if span:
+                try:
+                    beats = theme.analyse(mp3, span)
+                except RuntimeError as error:
+                    log(error)
+            heard = {"take": take, "words": words, "length": found["length"], "theme": span, "beats": beats,
+                     "missing": aired.missing(found["unmatched"], found["length"])}
+            kept.write_text(json.dumps(heard, ensure_ascii=False))
     end = min(args.end or heard["length"], heard["length"])
     span, beats = heard["theme"], heard["beats"]
     if not span:
@@ -217,9 +223,11 @@ def template(args):
         log(f"要確認: {p}")
     if not names:
         sys.exit("No photos or videos to describe")
-    items = materials.scan([args.media / n for n in names], args.out / "cache", args.model, log)
-    path.write_text(spec.template(items, args.episode + " 回"))
-    materials.overview(items, args.out / "素材一覧.jpg")
+    with progress.step(MATERIALS):
+        items = materials.scan([args.media / n for n in names], args.out / "cache", args.model, log)
+    with progress.step(SPEC):
+        path.write_text(spec.template(items, args.episode + " 回"))
+        materials.overview(items, args.out / "素材一覧.jpg")
     print(path, args.out / "素材一覧.jpg", sep="\n")
 
 
@@ -234,14 +242,11 @@ def fresh(args):
 
 def make(args):
     from videocut import materials, montage, place, spec, theme, timeline
-    started, seconds, problems = time.monotonic(), {}, []
+    problems = []
 
-    def timed(name, job, *rest):
-        start = time.monotonic()
-        result = job(*rest)
-        seconds[name] = round(time.monotonic() - start, 1)
-        log(f"{name}: {seconds[name]}s")
-        return result
+    def doing(name, job, *rest):
+        with progress.step(name):
+            return job(*rest)
 
     args.name = fresh(args)
     picture, claude = background(args), args.out / "cache" / "claude"
@@ -255,33 +260,35 @@ def make(args):
         problems.append(f"「{spec.NAME}」が素材フォルダにないため、" + ("すべて自動で決めました" if fill else "素材も字幕も入れていません"))
     if fill and len(names) < FEW:
         problems.append(f"使える素材が{len(names)}個しかないため、ほとんどの時間は背景だけになります")
-    speech, span, beats = timed("speech", hear, args, problems)
+    progress.plan([WORDS, ALIGN, CHAPTERS] + [MATERIALS, FACES, SCENES, PLACE, THEME] * fill
+                  + ([] if args.plan else [MOUTHS] * (not args.still_background) + [XML] + [MP4] * (not args.no_preview)))
+    speech, span, beats = hear(args, problems)
     slots = theme.until(theme.slots(beats) if beats else theme.even(span) if span else [], speech.end)
     lengths = {n: timeline.video_length(args.media / n) for n in names if spec.is_video(n)}
     fixed, unclear = spec.resolve(wishes, speech, lengths, slots)
     problems += wishes["problems"] + unclear
     fixed["theme"] = montage.theme_fixed(fixed["theme"], slots, fill, problems)
-    text = description(args, problems)
+    text = doing(CHAPTERS, description, args, problems)
     named = chapters(text, speech.end, span)
     if text and not named:
         problems.append("説明文に「01:34 章の名前」の形の行がないため、章の名前は入っていません")
     media, captions, opening, spare, items = [], [], [], [], []
     if fill:
-        items = timed("materials", materials.scan, [args.media / n for n in names], args.out / "cache", args.model, log)
+        items = doing(MATERIALS, materials.scan, [args.media / n for n in names], args.out / "cache", args.model, log)
         for i in items:
             i |= wishes["memo"].get(i["file"], {})
             i["usable"] = [[a, min(b, i["length"])] for a, b in i["usable"] if min(b, i["length"]) - a >= 1]
-        items = timed("faces", materials.recheck, items, args.media, args.out / "cache", args.model)
+        items = doing(FACES, materials.recheck, items, args.media, args.out / "cache", args.model)
         if faces := [i["file"] for i in items if i["faces"] == "others_large"]:
             problems.append(f"ほかの人の顔が大きく写るため、自動では使わない素材 {len(faces)}個: {'、'.join(faces)}")
-        items = timed("scenes", materials.group, items, args.media, claude, args.model)
-        media, captions, spare = timed("placement", place.suggest, speech, items, fixed, text, span, args.model, claude, problems)
+        items = doing(SCENES, materials.group, items, args.media, claude, args.model)
+        media, captions, spare = doing(PLACE, place.suggest, speech, items, fixed, text, span, args.model, claude, problems)
         if slots:
             body = {}
             for m in media + fixed["media"]:
                 src = m.get("src", 0)
                 body.setdefault(m["file"], []).append((src, src + m["end"] - m["start"]))
-            opening = timed("theme", montage.suggest, slots, fixed["theme"], items, body, text, args.model, claude, problems)
+            opening = doing(THEME, montage.suggest, slots, fixed["theme"], items, body, text, args.model, claude, problems)
             if again := montage.repeats(opening + fixed["theme"], items):
                 problems.append("テーマ曲の映像は、素材や指定の都合で場面が重なっています: " + "、".join(again))
             bare = sum(b - a for a, b in slots) - sum(i["end"] - i["start"] for i in opening + fixed["theme"])
@@ -297,7 +304,7 @@ def make(args):
     media, captions = place.finish(media, captions, lambda n: timeline.image_size(args.media / n), focus)
     moving = None
     if not args.plan:
-        moving, problem = timed("mouths", film, args, args.take, speech.end, picture)
+        moving, problem = film(args, args.take, speech.end, picture)
         problems += [problem] if problem else []
     placement = {"end": speech.end, "take": args.take, "chapters": named, "media": media, "captions": captions, "candidates": spare,
                  "problems": problems, "theme": beats}
@@ -307,8 +314,7 @@ def make(args):
     for p in problems:
         log(f"要確認: {p}")
     if not args.plan:
-        timed("build", render, args, placement, picture, moving)
-    log(f"total: {time.monotonic() - started:.1f}s")
+        render(args, placement, picture, moving)
 
 
 def write_report(args, placement, items, fill):
@@ -339,8 +345,9 @@ def film(args, take, end, picture):
         tracks, take = find_tracks(setting("MP3_DIR") / f"{args.episode}.logicx", take)
         cache = args.out / "cache"
         cache.mkdir(exist_ok=True)
-        moving, floats = talking.make(picture, episode_mp3(args), tracks, cache / f"alignment-{take}.json", end,
-                                      args.out, f"{args.episode} 背景 口の動き")
+        with progress.step(MOUTHS):
+            moving, floats = talking.make(picture, episode_mp3(args), tracks, cache / f"alignment-{take}.json", end,
+                                          args.out, f"{args.episode} 背景 口の動き")
         return moving, None if floats else "このイラストは紙吹雪などを切り分けられないため、口だけが動きます"
     except mouths.Unknown as error:
         why = f"このイラストの口の位置が登録されていません(README の Moving mouths を参照。識別子は {error})"
@@ -353,15 +360,17 @@ def render(args, placement, picture, moving):
     from videocut import preview, timeline
     audio = episode_mp3(args)
     xml, mp4 = args.out / f"{args.name}.fcpxml", args.out / f"{args.name}.mp4"
-    xml.write_text(timeline.render(args.name, placement, audio, picture, args.media, moving))
+    with progress.step(XML):
+        xml.write_text(timeline.render(args.name, placement, audio, picture, args.media, moving))
     print(xml)
     if not args.no_preview:
-        with tempfile.TemporaryDirectory() as work:
+        with progress.step(MP4), tempfile.TemporaryDirectory() as work:
             preview.render(placement, audio, picture, args.media, mp4, Path(work), moving)
         print(mp4)
 
 
 def build(args):
+    progress.plan([MOUTHS] * (not args.still_background) + [XML] + [MP4] * (not args.no_preview))
     placement = json.loads(args.placement.read_text())
     args.name = fresh(args)
     picture = background(args)
@@ -425,9 +434,11 @@ def main():
 
     from dotenv import load_dotenv
     load_dotenv(ROOT.parent / ".env")
-    if args.run is not compare:
+    if args.run is compare:
+        return compare(args)
+    with progress.run(f"video-rough-cut {args.run.__name__}", args.episode, [MATERIALS, SPEC] if args.run is template else ()):
         paths(args)
-    args.run(args)
+        args.run(args)
 
 
 if __name__ == "__main__":
