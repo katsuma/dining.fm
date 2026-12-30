@@ -27,7 +27,8 @@ def main():
     args = parser.parse_args()
     known = [s for s in progress.load() if args.episode in (None, s["episode"])]
     active = [s for s in known if s["state"] in ("running", "silent")]
-    shown = active + [s for s in known if s not in active][:max(0, args.last)]
+    over = sorted((s for s in known if s not in active), key=progress.ended, reverse=True)
+    shown = active + over[:max(0, args.last)]
     if args.json:
         print(json.dumps(shown, ensure_ascii=False, indent=1))
     else:

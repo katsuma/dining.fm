@@ -142,7 +142,7 @@ class Run:
             self.state = {"script": script, "episode": str(episode), "pid": os.getpid(), "state": "running", "reason": None,
                           "started": stamp(moment), "updated": None, "finished": None, "steps": list(steps),
                           "step": None, "progress": None, "times": []}
-            self._tidy()
+        self._tidy()
         self.save()
 
     def _tidy(self):
@@ -402,6 +402,11 @@ def load(moment=None):
     return out
 
 
+def ended(state):
+    """When a run ended, as far as that is known."""
+    return datetime.fromisoformat(state["finished"] or state["updated"])
+
+
 STATES = {"running": "実行中", "silent": "応答なし", "done": "完了", "failed": "失敗", "interrupted": "中断", "stopped": "停止"}
 
 
@@ -417,7 +422,7 @@ def describe(state, moment=None):
         words += [f"工程 {since(step['started'])}経過" if step else "準備中", f"全体 {since(state['started'])}経過",
                   f"{state['quiet']}秒前に更新", f"PID {state['pid']}"]
     else:
-        end = datetime.fromisoformat(state["finished"] or state["updated"])
+        end = ended(state)
         words += [f"全体 {since(state['started'], end)}", f"{end:%m/%d %H:%M} に終了"]
     if state["reason"]:
         words.append(f"理由: {state['reason']}")

@@ -193,8 +193,12 @@ def test_a_folder_that_cannot_be_written_does_not_stop_the_work(tmp_path, monkey
     assert capfd.readouterr().err.count("WARNING") == 1
 
 
-def test_old_runs_are_forgotten(folder):
+@pytest.mark.parametrize("resumed", [False, True])
+def test_old_runs_are_forgotten(folder, monkeypatch, resumed):
     folder.mkdir()
+    if resumed:
+        (folder / "mine.json").write_text('{"pid": 1, "steps": []}')
+        monkeypatch.setenv(progress.RESUME, str(folder / "mine.json"))
     for name, age in (("old.json", 40), ("new.json", 1), ("other.txt", 40)):
         (folder / name).write_text("{}")
         os.utime(folder / name, (time.time() - age * 86400,) * 2)
@@ -228,6 +232,32 @@ def test_the_command_shows_the_runs(folder):
     assert command().startswith("autocut 7: 完了")
     assert "ありません" in command("8")
     assert json.loads(command("7", "--json"))[0]["state"] == "done"
+
+
+def test_the_run_that_ended_last_comes_first(folder):
+    folder.mkdir()
+    at = lambda minutes: progress.stamp(progress.now() - timedelta(minutes=minutes))
+    for n, (name, start, end) in enumerate([("long", 60, 1), ("short", 50, 40), ("shorter", 30, 20)]):
+        (folder / f"{n}.json").write_text(json.dumps({
+            "script": name, "episode": "7", "pid": 1, "state": "done", "reason": None, "started": at(start),
+            "updated": at(end), "finished": at(end), "step": None, "progress": None}))
+    out = subprocess.run([sys.executable, ROOT / "scripts" / "progress", "--last", "2"], check=True, capture_output=True, text=True).stdout
+    assert [line.split()[0] for line in out.splitlines()] == ["long", "shorter"]
+
+
+def test_ruby_updates_the_file_while_nothing_moves_but_not_while_another_process_has_it(folder):
+    code = f"""
+require {str(ROOT / "scripts" / "lib" / "progress.rb")!r}
+Progress.send(:remove_const, :BEAT)
+Progress::BEAT = 0.05
+Progress.run('rebuild-summary', 7, %w[first]) do |progress|
+  file = Dir["#{{Progress.folder}}/*.json"].first
+  seen = -> {{ before = File.stat(file).ino; sleep 0.5; File.stat(file).ino != before }}
+  puts progress.step('first') {{ seen.call }}, progress.hand_over {{ seen.call }}, seen.call
+end
+"""
+    done = subprocess.run(["ruby", "-e", code], capture_output=True, text=True)
+    assert done.stdout.split() == ["true", "false", "true"], done.stderr
 
 
 RUBY = f"""
