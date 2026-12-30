@@ -645,7 +645,10 @@ def test_a_video_whose_faces_could_not_be_checked_is_not_used(monkeypatch, tmp_p
     def answer(*_):
         raise RuntimeError("down")
     answering(answer, monkeypatch, materials)
+    counted = []
+    monkeypatch.setattr(materials.progress, "advance", lambda by=1, cached=None: counted.append(cached))
     problems = []
     items = materials.recheck([scene("a", "meal", faces="others_small")], tmp_path, tmp_path, "m", problems)
     assert len(problems) == 1 and "a" in problems[0]
+    assert counted == [False]  # a failure is not an answer from the cache
     assert suggest(monkeypatch, items, SLOTS[:1])[0] == []

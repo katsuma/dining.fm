@@ -161,7 +161,7 @@ def _told(batch, question, what, failed):
     try:
         return question(read)
     except RuntimeError as error:
-        progress.advance()
+        progress.advance(cached=False)
         failed.update({n: str(error) for n in names if n not in last})
         return dict(last)
 
