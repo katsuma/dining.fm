@@ -1,10 +1,13 @@
 require 'fileutils'
 require 'json'
+require 'monitor'
 require 'time'
 
 # How far a long script has come, as scripts/lib/progress.py tells: on stderr, and in a file that
 # scripts/progress shows. Only what a Ruby script needs around the Python one that does the work.
 class Progress
+  BEAT = 5 # seconds between two updates of the file when nothing moves
+
   # Why the script is about to exit; must not quote the conversation or a setting.
   attr_accessor :reason
 
@@ -36,17 +39,22 @@ class Progress
 
   def initialize(script, episode, steps)
     @begun = clock
+    @lock = Monitor.new
+    @lent = false # to another process, which then writes the file
     now = Time.now
     @path = File.join(self.class.folder, "#{now.strftime('%Y%m%d-%H%M%S')}-#{script}-#{episode}-#{Process.pid}.json")
     @state = { script: script, episode: episode.to_s, pid: Process.pid, state: 'running', reason: nil, started: now.iso8601,
                updated: nil, finished: nil, steps: steps, step: nil, progress: nil, times: [] }
     save
+    Thread.new { beat }
   end
 
   def step(name)
     start = clock
-    @state.merge!(step: { number: @state[:steps].index(name) + 1, total: @state[:steps].size, name: name,
-                          started: Time.now.iso8601 }, progress: nil)
+    @lock.synchronize do
+      @state.merge!(step: { number: @state[:steps].index(name) + 1, total: @state[:steps].size, name: name,
+                            started: Time.now.iso8601 }, progress: nil)
+    end
     head = "[#{@state[:step][:number]}/#{@state[:step][:total]}] #{name}"
     warn head
     save
@@ -56,23 +64,26 @@ class Progress
     result
   ensure
     seconds = (clock - start).round(1)
-    @state[:times] << { name: name, seconds: seconds, cached: false }
+    @lock.synchronize { @state[:times] << { name: name, seconds: seconds, cached: false } }
     warn "#{head}: #{'失敗 ' unless done}#{seconds}秒"
     save
   end
 
   # Environment for a process that takes the run over for as long as the block lasts.
   def hand_over
-    result = yield({ 'PROGRESS_RESUME' => @path })
-    take_back
-    result
+    @lock.synchronize { @lent = true }
+    yield({ 'PROGRESS_RESUME' => @path })
+  ensure
+    @lock.synchronize do
+      take_back
+      @lent = false
+    end
   end
 
   def finish(state, reason = nil)
-    take_back if state != 'done' # the other process may have written down why
-    return unless @state[:state] == 'running'
+    return unless @state[:state] == 'running' # the other process may have written down why
 
-    @state.merge!(state: state, reason: reason, finished: Time.now.iso8601)
+    @lock.synchronize { @state.merge!(state: state, reason: reason, finished: Time.now.iso8601) }
     warn "完了: 合計 #{(clock - @begun).round(1)}秒" if state == 'done'
     save
   end
@@ -81,6 +92,13 @@ class Progress
 
   def clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
+  def beat
+    loop do
+      sleep BEAT
+      @lock.synchronize { save if !@lent && @state[:state] == 'running' }
+    end
+  end
+
   def take_back
     @state = JSON.parse(File.read(@path), symbolize_names: true).merge(pid: Process.pid)
   rescue SystemCallError, JSON::ParserError
@@ -88,10 +106,12 @@ class Progress
   end
 
   def save
-    @state[:updated] = Time.now.iso8601
-    FileUtils.mkdir_p(File.dirname(@path))
-    File.write("#{@path}.tmp", "#{JSON.pretty_generate(@state)}\n")
-    File.rename("#{@path}.tmp", @path)
+    @lock.synchronize do
+      @state[:updated] = Time.now.iso8601
+      FileUtils.mkdir_p(File.dirname(@path))
+      File.write("#{@path}.tmp", "#{JSON.pretty_generate(@state)}\n")
+      File.rename("#{@path}.tmp", @path)
+    end
   rescue SystemCallError => e
     warn "WARNING: 進み具合をファイルに書けません: #{e.class}" unless @warned
     @warned = true

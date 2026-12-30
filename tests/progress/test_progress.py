@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
 import progress  # noqa: E402
-from autocut import judge, transcript  # noqa: E402
+from autocut import judge, summary, transcript  # noqa: E402
+from videocut import place  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -117,6 +118,30 @@ def test_answers_from_the_cache_are_told_apart(folder, tmp_path, monkeypatch, ca
     assert ends[1].endswith("キャッシュを使用") and ends[2].endswith("3問中2問はキャッシュ")
 
 
+def test_a_question_that_fails_is_not_taken_for_cached(folder, tmp_path, monkeypatch):
+    def summary_ask(prompt, schema, model, cache, read):
+        if "topics" in schema["properties"]:
+            raise RuntimeError
+        progress.advance(cached=True)
+        return []
+
+    def place_ask(prompt, schema, *_):
+        if "media" in schema["properties"]:
+            raise RuntimeError
+        progress.advance(cached=True)
+        return {"captions": []}
+    monkeypatch.setattr(summary.judge, "ask", summary_ask)
+    monkeypatch.setattr(place, "ask", place_ask)
+    speech = SimpleNamespace(lines=[{"start": 0, "end": 5, "text": "あ"}], end=10)
+    item = {"file": "a.jpg", "faces": "none", "kind": "view", "video": False, "what": "", "mood": "", "place": "", "usable": []}
+    with progress.run("autocut", "7", ["summary", "place"]):
+        with progress.step("summary"):
+            summary.run([{"who": 0, "text": "あ"}], ("a", "b"), "", "", tmp_path, "m")
+        with progress.step("place"):
+            place.suggest(speech, [item], {"media": [], "theme": [], "captions": []}, "", None, "m", tmp_path, [])
+    assert [t["cached"] for t in state(folder)["times"]] == [False, False]
+
+
 def test_failures_do_not_quote_the_conversation_or_settings(folder, monkeypatch, tmp_path):
     monkeypatch.setenv("SOME_DIR", str(tmp_path / "private"))
     said = "ここだけの話"
@@ -193,8 +218,12 @@ def test_a_folder_that_cannot_be_written_does_not_stop_the_work(tmp_path, monkey
     assert capfd.readouterr().err.count("WARNING") == 1
 
 
-def test_old_runs_are_forgotten(folder):
+@pytest.mark.parametrize("resumed", [False, True])
+def test_old_runs_are_forgotten(folder, monkeypatch, resumed):
     folder.mkdir()
+    if resumed:
+        (folder / "mine.json").write_text('{"pid": 1, "steps": []}')
+        monkeypatch.setenv(progress.RESUME, str(folder / "mine.json"))
     for name, age in (("old.json", 40), ("new.json", 1), ("other.txt", 40)):
         (folder / name).write_text("{}")
         os.utime(folder / name, (time.time() - age * 86400,) * 2)
@@ -228,6 +257,32 @@ def test_the_command_shows_the_runs(folder):
     assert command().startswith("autocut 7: 完了")
     assert "ありません" in command("8")
     assert json.loads(command("7", "--json"))[0]["state"] == "done"
+
+
+def test_the_run_that_ended_last_comes_first(folder):
+    folder.mkdir()
+    at = lambda minutes: progress.stamp(progress.now() - timedelta(minutes=minutes))
+    for n, (name, start, end) in enumerate([("long", 60, 1), ("short", 50, 40), ("shorter", 30, 20)]):
+        (folder / f"{n}.json").write_text(json.dumps({
+            "script": name, "episode": "7", "pid": 1, "state": "done", "reason": None, "started": at(start),
+            "updated": at(end), "finished": at(end), "step": None, "progress": None}))
+    out = subprocess.run([sys.executable, ROOT / "scripts" / "progress", "--last", "2"], check=True, capture_output=True, text=True).stdout
+    assert [line.split()[0] for line in out.splitlines()] == ["long", "shorter"]
+
+
+def test_ruby_updates_the_file_while_nothing_moves_but_not_while_another_process_has_it(folder):
+    code = f"""
+require {str(ROOT / "scripts" / "lib" / "progress.rb")!r}
+Progress.send(:remove_const, :BEAT)
+Progress::BEAT = 0.05
+Progress.run('rebuild-summary', 7, %w[first]) do |progress|
+  file = Dir["#{{Progress.folder}}/*.json"].first
+  seen = -> {{ before = File.stat(file).ino; sleep 0.5; File.stat(file).ino != before }}
+  puts progress.step('first') {{ seen.call }}, progress.hand_over {{ seen.call }}, seen.call
+end
+"""
+    done = subprocess.run(["ruby", "-e", code], capture_output=True, text=True)
+    assert done.stdout.split() == ["true", "false", "true"], done.stderr
 
 
 RUBY = f"""

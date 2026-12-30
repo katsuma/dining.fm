@@ -145,7 +145,7 @@ def suggest(speech, items, fixed, description, span, model, cache_dir, problems)
             return ask(prompt, schema, model, cache_dir)[name]
         except RuntimeError as error:
             problems.append(f"{what}を自動で補えませんでした。もう一度実行すると、ここだけやり直します({error})")
-            progress.advance()
+            progress.advance(cached=False)
             return []
 
     def media():
