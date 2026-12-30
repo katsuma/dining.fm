@@ -25,6 +25,7 @@ def transcribe(track_paths, cache_file):
         progress.cached()
         return json.loads(cache_file.read_text())
 
+    progress.expect(None, "準備")
     import torch
     from transformers import AutoFeatureExtractor, Wav2Vec2ForCTC
     from huggingface_hub import hf_hub_download

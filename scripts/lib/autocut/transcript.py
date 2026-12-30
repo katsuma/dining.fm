@@ -65,6 +65,7 @@ def transcribe(track_paths, cache_file):
 
     import mlx_whisper  # slow import, only needed on a cache miss
 
+    progress.expect(None, "準備")  # reading the audio and the model; the bar takes over from there
     with _followed():
         result = mlx_whisper.transcribe(
             mix(audio.load(path, RATE) for path in track_paths), path_or_hf_repo=MODEL, language="ja", word_timestamps=True,
