@@ -18,6 +18,8 @@ class Progress
     File.join(File.expand_path(state.empty? ? '~/.local/state' : state), 'dining.fm', 'progress')
   end
 
+  FOLDER = folder # as it is when this file is loaded
+
   # Everything in the block is one run of the script.
   def self.run(script, episode, steps)
     progress = new(script, episode, steps)
@@ -42,7 +44,7 @@ class Progress
     @lock = Monitor.new
     @lent = false # to another process, which then writes the file
     now = Time.now
-    @path = File.join(self.class.folder, "#{now.strftime('%Y%m%d-%H%M%S')}-#{script}-#{episode}-#{Process.pid}.json")
+    @path = File.join(FOLDER, "#{now.strftime('%Y%m%d-%H%M%S')}-#{script}-#{episode}-#{Process.pid}.json")
     @state = { script: script, episode: episode.to_s, pid: Process.pid, state: 'running', reason: nil, started: now.iso8601,
                updated: nil, finished: nil, steps: steps, step: nil, progress: nil, times: [] }
     save

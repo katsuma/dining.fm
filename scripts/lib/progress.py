@@ -94,7 +94,7 @@ def without_settings(text):
     """The text with the values of the environment, which includes .env, replaced by their names."""
     values = {}
     for name, value in os.environ.items():
-        if len(value) >= SECRET:
+        if len(value) >= SECRET and name not in ("USER", "LOGNAME"):  # also the name of a speaker
             values.setdefault(value, name)
             if value.startswith(("/", "~")):
                 values.setdefault(str(Path(value).expanduser().resolve()), name)

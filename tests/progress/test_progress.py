@@ -158,6 +158,9 @@ def test_failures_do_not_quote_the_conversation_or_settings(folder, monkeypatch,
     assert reason(ValueError(said)).startswith("ValueError (test_progress.py:")
     assert reason(progress.Failure("claude -p failed", said)) == "claude -p failed"
     assert reason(SystemExit(f"{tmp_path / 'private'}/7.mp3 does not exist")) == "$SOME_DIR/7.mp3 does not exist"
+    monkeypatch.setenv("LOGNAME", "katsuma")
+    monkeypatch.setenv("USER", "katsuma")
+    assert reason(SystemExit("No raw tracks 'katsuma #NN.aif'")) == "No raw tracks 'katsuma #NN.aif'"
     assert reason(SystemExit(3)) == "終了コード 3"
     assert str(progress.Failure("claude -p failed", said)) == f"claude -p failed: {said}"
 
@@ -319,6 +322,21 @@ def test_a_run_goes_on_in_another_process_and_back(folder, how, broken, kept, wh
     assert now["state"] == kept and (now["reason"] or "").startswith(why or "")
     assert now["steps"] == ["first", "middle", "last"] and [t["name"] for t in now["times"]] == times
     assert "secret" not in json.dumps(now) and "[2/3] middle" in done.stderr
+
+
+def test_the_folder_does_not_depend_on_env_files(folder, tmp_path):
+    """Each script starts its run before it reads .env, as scripts/progress never does."""
+    code = f"""
+require {str(ROOT / "scripts" / "lib" / "progress.rb")!r}
+ENV['PROGRESS_DIR'] = {str(tmp_path / "other")!r}
+Progress.run('rebuild-summary', 7, []) {{ }}
+"""
+    subprocess.run(["ruby", "-e", code], check=True, capture_output=True)
+    assert state(folder)["state"] == "done" and not (tmp_path / "other").exists()
+    for name, begin, read in (("autocut", "with progress.run(", "    load_dotenv("), ("video-rough-cut", "with progress.run(", " load_dotenv("),
+                              ("rebuild-summary", "lib/progress'", "\nDotenv.load")):
+        text = (ROOT / "scripts" / name).read_text()
+        assert 0 < text.index(begin) < text.index(read), name
 
 
 def test_the_steps_of_the_local_summary_are_known_to_both_scripts():

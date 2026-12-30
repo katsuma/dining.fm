@@ -432,11 +432,11 @@ def main():
     p.add_argument("exported", type=Path)
     args = parser.parse_args()
 
-    from dotenv import load_dotenv
-    load_dotenv(ROOT.parent / ".env")
     if args.run is compare:
         return compare(args)
     with progress.run(f"video-rough-cut {args.run.__name__}", args.episode, [MATERIALS, SPEC] if args.run is template else ()):
+        from dotenv import load_dotenv
+        load_dotenv(ROOT.parent / ".env")  # after the run began: scripts/progress does not read PROGRESS_DIR from there
         paths(args)
         args.run(args)
 

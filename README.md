@@ -184,7 +184,7 @@ scripts/progress --json  # the same for programs
 | `interrupted` 中断 | Ctrl-C, `kill`, or the terminal was closed |
 | `stopped` 停止 | the process is gone without having said so (`kill -9`, a crash, a restart), or has been silent for ten minutes |
 
-The files are in `~/.local/state/dining.fm/progress` (`PROGRESS_DIR` changes that) and are deleted after 30 days. They contain no conversation text and no settings, so the reason of a failure may only name the kind of error; the terminal shows all of it. Read them through `scripts/progress`: `silent` and `stopped` are worked out when reading.
+The files are in `~/.local/state/dining.fm/progress` (`PROGRESS_DIR` in the environment, not in `.env`, changes that) and are deleted after 30 days. They contain no conversation text and no settings, so the reason of a failure may only name the kind of error; the terminal shows all of it. Read them through `scripts/progress`: `silent` and `stopped` are worked out when reading.
 
 To report from a new step, see `scripts/lib/progress.py`. Tests: `uv run --python 3.12 --with pytest --with numpy --with pillow pytest tests/progress` (also needs Ruby).
 

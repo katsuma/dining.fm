@@ -7,9 +7,9 @@ require 'logger'
 require 'base64'
 require 'open3'
 require 'optparse'
-require_relative 'lib/progress'
 require_relative 'lib/summary_method'
 
+require_relative 'lib/progress' # before .env is read, where scripts/progress does not look for PROGRESS_DIR
 Dotenv.load
 logger = Logger.new($stdout)
 
