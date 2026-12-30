@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import progress
 
 from .ask import ask
+from .names import plain as nfc, real
 from .spec import is_video
 from .speech import clock, plain
 
@@ -97,7 +98,7 @@ def describe(items):
     for i in items:
         usable = [[round(t, 1) for t in u] for u in i["usable"]]
         kind = f"動画{i['length']:.1f}秒 usable={usable}" if i["video"] else "写真"
-        out.append(f"{i['file']} | {kind} | faces={i['faces']} | place={i['place']} | {i['what']} | {i['mood']}")
+        out.append(f"{nfc(i['file'])} | {kind} | faces={i['faces']} | place={i['place']} | {i['what']} | {i['mood']}")
     return "\n".join(out)
 
 
@@ -136,7 +137,7 @@ def suggest(speech, items, fixed, description, span, model, cache_dir, problems)
     show = lambda some: "\n".join(f"{n} [{clock(l['start'])}] {l['text']}" for n, l in some)
 
     def listed(kind, start=0.0, end=float("inf")):
-        return "\n".join(f'{clock(f["start"])}-{clock(f["end"])} {f.get("file", "")} {f["text"]}'
+        return "\n".join(f'{clock(f["start"])}-{clock(f["end"])} {nfc(f.get("file", ""))} {f["text"]}'
                          for f in fixed[kind] if start <= f["start"] < end) or "なし"
 
     def attempt(what, name, prompt, schema):
@@ -173,9 +174,9 @@ def suggest(speech, items, fixed, description, span, model, cache_dir, problems)
         return hits[0] if hits else (line["start"], line["end"])
 
     shown, written = [], []
-    for a in pictures:
-        item = free.get(a["file"])
-        if a["line"] not in numbers or not item:
+    for a in real(pictures, free):
+        item = free[a["file"]]
+        if a["line"] not in numbers:
             continue
         start = when(a)[0]
         seconds = min(8.0, max(3.0, a["seconds"]))

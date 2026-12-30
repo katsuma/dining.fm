@@ -7,7 +7,8 @@ the material allows it. If something has to come back, another kind goes in betw
 from collections import Counter
 
 from .ask import ask
-from .materials import KINDS
+from .materials import KINDS, UNKNOWN
+from .names import real
 from .place import _INTEGER, _NUMBER, _TEXT, answers, describe, within
 
 THEME = """\
@@ -183,7 +184,7 @@ def arrange(slots, fixed, items, proposed, body):
 
 
 def _alike(a, b):
-    return a["place"] == b["place"] or a["kind"] == b["kind"]
+    return a["place"] == b["place"] or a["kind"] == b["kind"] != UNKNOWN
 
 
 def _unseen(item, spans):
@@ -221,10 +222,10 @@ def suggest(slots, fixed, items, body, description, model, cache_dir, problems):
     proposed = {}
     try:
         answer = ask(prompt, SCHEMA, model, cache_dir)
-        for a in answer["shots"]:
+        for a in real(answer["shots"], scenes):
             if 1 <= a["slot"] <= len(every) and every[a["slot"] - 1] in free:
                 proposed.setdefault(a["file"], (None, free.index(every[a["slot"] - 1]), a["src"], a["why"]))
-        for rank, a in enumerate(answer["others"], 1):
+        for rank, a in enumerate(real(answer["others"], scenes), 1):
             proposed.setdefault(a["file"], (rank, None, a["src"], a["why"]))
     except RuntimeError as error:
         problems.append(f"テーマ曲の映像を Claude に選んでもらえなかったため、場面が重ならないことだけを見て並べました({error})")

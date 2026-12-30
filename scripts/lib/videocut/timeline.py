@@ -12,6 +12,8 @@ from pathlib import Path
 from urllib.parse import quote
 from xml.sax.saxutils import escape, quoteattr
 
+from . import photos
+
 FPS = 60
 BACKGROUND, MEDIA, CHAPTER, CAPTION = 1, 2, 3, 4  # lanes
 STILL_START = "3600s"  # where Final Cut itself starts stills, leaving room on both sides
@@ -19,7 +21,6 @@ CHAPTER_STYLE = {"font": "Hiragino Maru Gothic ProN", "face": "W4", "size": 48, 
 CAPTION_STYLE = {"font": "Hiragino Sans", "face": "W8", "size": 98, "align": "center", "at": (4.854, -423.299)}
 OUTLINE = 'strokeColor="1 1 1 1" strokeWidth="-4"'  # negative: outline and fill
 VIDEO = {".mp4", ".mov"}
-PICTURE = {".heic", ".png", ".jpg", ".jpeg"}
 RATES = {"23.98": Fraction(24000, 1001), "24": Fraction(24), "25": Fraction(25), "29.97": Fraction(30000, 1001),
          "30": Fraction(30), "50": Fraction(50), "59.94": Fraction(60000, 1001), "60": Fraction(60)}
 
@@ -86,10 +87,13 @@ def video_length(path):
 
 def unusable(path):
     """Why a file cannot go on the timeline, or None."""
-    if path.suffix.lower() in PICTURE:
-        return None
+    if path.suffix.lower() in photos.PICTURE:
+        try:
+            return None if all(photos.size(path)) else "壊れているか、読めない写真です"
+        except (subprocess.CalledProcessError, OSError, ValueError):
+            return "壊れているか、読めない写真です"
     if path.suffix.lower() not in VIDEO:
-        return "対応していない形式です(使えるのは HEIC、JPEG、PNG、MP4、MOV)"
+        return "対応していない形式です(使えるのは HEIC、JPEG、PNG、WebP、AVIF、MP4、MOV)"
     try:
         kinds, length = probe(path)
         if "video" not in kinds or not length:
@@ -98,12 +102,6 @@ def unusable(path):
             return f'対応していないコマ数です({kinds["video"]["r_frame_rate"]})'
     except (subprocess.CalledProcessError, ValueError, KeyError, ZeroDivisionError):
         return "壊れているか、読めない動画です"
-
-
-def image_size(path):
-    out = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(path)],
-                         check=True, capture_output=True, text=True).stdout.split()
-    return int(out[out.index("pixelWidth:") + 1]), int(out[out.index("pixelHeight:") + 1])
 
 
 def _title(item, style, lane, n):
@@ -128,17 +126,20 @@ def at_span(item):
     return f'{(frame(item["end"]) - frame(item["start"])) * 100}/6000s'
 
 
-def render(name, placement, audio, background, media_dir, film=None):
-    """`film` is a silent video, as long as the placement, to show instead of the still `background`."""
+def render(name, placement, audio, background, media_dir, film=None, copies={}):
+    """`film` is a silent video, as long as the placement, to show instead of the still `background`.
+
+    `copies` maps names of photos to the files to show in their place.
+    """
     formats, assets, clips, ids, shapes = [], [], [], {}, {}
     url = lambda p: quoteattr("file://" + quote(str(Path(p).resolve())))
 
-    def still(path):
+    def still(path, name):
         if path not in ids:
             i = ids[path] = f"a{len(ids) + 1}"
-            w, h = image_size(path)
+            w, h = photos.size(path)
             formats.append(f'<format id="f{i}" name="FFVideoFormatRateUndefined" width="{w}" height="{h}"/>\n')
-            assets.append(f'<asset id="{i}" name={quoteattr(path.stem)} start="0s" duration="0s" hasVideo="1" '
+            assets.append(f'<asset id="{i}" name={quoteattr(name)} start="0s" duration="0s" hasVideo="1" '
                           f'format="f{i}" videoSources="1"><media-rep kind="original-media" src={url(path)}/></asset>\n')
         return ids[path]
 
@@ -175,7 +176,7 @@ def render(name, placement, audio, background, media_dir, film=None):
         clips.append(f'<asset-clip ref="{i}" lane="{BACKGROUND}" offset="0s" name="背景" start="{_time(start)}" '
                      f'duration="{at(end)}" format="{shapes[shape]}" tcFormat="NDF"/>\n')
     else:
-        clips.append(f'<video ref="{still(Path(background))}" lane="{BACKGROUND}" offset="0s" name="背景" '
+        clips.append(f'<video ref="{still(Path(background), Path(background).stem)}" lane="{BACKGROUND}" offset="0s" name="背景" '
                      f'start="{STILL_START}" duration="{at(end)}"/>\n')
     for m in placement["media"]:
         path = Path(media_dir) / m["file"]
@@ -196,7 +197,7 @@ def render(name, placement, audio, background, media_dir, film=None):
         else:
             x, y = m.get("position", (0, 0))
             s = m.get("scale", 1)
-            clips.append(f'<video ref="{still(path)}" {head} start="{STILL_START}" duration="{span}">'
+            clips.append(f'<video ref="{still(copies.get(m["file"], path), path.stem)}" {head} start="{STILL_START}" duration="{span}">'
                          f'<adjust-transform position="{x} {y}" scale="{s} {s}"/></video>\n')
     titles = [(c, CHAPTER_STYLE, CHAPTER) for c in placement["chapters"]]
     titles += [(c, CAPTION_STYLE, CAPTION) for c in placement["captions"]]

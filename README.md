@@ -268,10 +268,15 @@ IMG_0002 @ 駅から / 2回目          the second time they are said
 
 What is written there always wins. Whatever cannot be placed as written (an unknown file, words that are not said or are said several times, overlaps) is listed in `確認.txt`.
 
+### Photos
+
+Photos can go in as they come from a phone or a browser, whatever their names. They are shown upright, following the orientation noted in the file. WebP and AVIF, also when they are called `.jpg`, are converted to PNG in `変換した写真/` next to the results, since Final Cut Pro may not read them; transparent parts become white. Keep that folder: the `.fcpxml` links to it. The photos themselves are never changed.
+
 ### How the rest is filled in
 
 - The transcript is aligned to the published mp3 as for the summary, so words have their time in the episode.
 - Claude describes the photos and videos from shrunken stills, and decides from text which of them belongs to which words and which captions to show. No audio and no original photo or video leaves the Mac. Answers are cached, so the same input gives the same result.
+- What Claude gives no description of is listed in `確認.txt` and only shown where the spec puts it.
 - Shots over the opening theme change on its beats. Each place and each kind of scene (street, shop front, meal, ...) appears once if there is enough material; if one has to come back, another kind goes in between.
 - Parts of videos where the face of anyone but the hosts is large are not used, as far as Claude can tell from two stills per second. Check before publishing.
 
@@ -292,7 +297,7 @@ The values that fit one illustration only are in `scripts/lib/talking/mouths.jso
 
 ### What it needs
 
-It keeps going, with a warning, if there is no theme, no steady beat, no spec, no description or hardly any material. It needs the raw tracks of the episode, so episodes without a Logic Pro project are not supported. Photos must be HEIC, JPEG or PNG and videos MP4 or MOV; others are listed and left out. Only 1080p videos at 29.97 frames per second have been tried in Final Cut Pro.
+It keeps going, with a warning, if there is no theme, no steady beat, no spec, no description or hardly any material. It needs the raw tracks of the episode, so episodes without a Logic Pro project are not supported. Photos must be HEIC, JPEG, PNG, WebP or AVIF and videos MP4 or MOV; others, and files that cannot be read, are listed and left out. Only 1080p videos at 29.97 frames per second have been tried in Final Cut Pro.
 
 The requirements are those of `scripts/autocut`. Results contain conversation text and local paths, so keep `VIDEO_OUT_DIR` outside this repository.
 
