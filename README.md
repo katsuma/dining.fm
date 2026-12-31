@@ -54,6 +54,21 @@ scripts/snapshot sample
 and commit `data/sample-episodes.json`. It contains only what the site
 shows (no embeddings or transcripts).
 
+### Related episodes
+
+`scripts/related.ts` chooses them when the snapshot is made, in this order:
+
+1. Episodes whose `https://dining.fm/episodes/<id>` URL is in the
+   description, in the order written. All of them are shown.
+2. Episodes that link to this one in the same way, except round-ups that
+   link to more than 5 episodes.
+3. The most similar episodes, by embedding and by the words of the title
+   and description, if they are similar enough.
+
+2 and 3 fill the list up to 5. An episode with nothing similar to it shows
+fewer, or no related episodes at all. To make an episode appear for sure,
+put its URL in the description.
+
 ## Releasing
 
 Production changes only when `scripts/release` is run on this machine:
@@ -71,8 +86,8 @@ step 6:
 1. The checkout must be exactly `origin/main`, with no uncommitted changes
    or untracked files (`.claude/settings.local.json` and `.claude/worktrees/`
    are ignored).
-2. One database query reads every episode, with the related episodes
-   computed from the embeddings, into `data/episodes.next.json`. It stops if
+2. One database query reads every episode into `data/episodes.next.json`,
+   and the [related episodes](#related-episodes) are chosen. It stops if
    the snapshot is invalid, has fewer episodes than the last release, lost
    an episode, or lacks the newest episode of the RSS feed (run
    `scripts/import-feed` and the embedding scripts first).

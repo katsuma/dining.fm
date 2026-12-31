@@ -66,7 +66,7 @@ export async function loader({ params }: Route.LoaderArgs) {
     ? sanitizeHtml(episode.description)
     : "";
 
-  // Computed from the embeddings when the snapshot was made. Only what the
+  // Chosen when the snapshot was made (scripts/related.ts). Only what the
   // cards show goes into the page data.
   const relatedEpisodes = findRelatedEpisodes(episodeId).map(
     ({ id, title, publishedAt, duration, imageUrl }) => ({

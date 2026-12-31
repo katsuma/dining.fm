@@ -1,8 +1,35 @@
 {
   "format": 1,
   "kind": "sample",
-  "generatedAt": "2026-12-29T07:31:58.811Z",
+  "generatedAt": "2026-12-31T08:08:41.824Z",
   "episodes": [
+    {
+      "id": 204,
+      "title": "2026年振り返っていくぞ",
+      "publishedAt": "2026-12-31T06:45:55.000Z",
+      "duration": "00:31:37",
+      "imageUrl": "https://d3t3ozftmdmh3i.cloudfront.net/staging/podcast_uploaded_episode/36238117/36238117-1798699517252-2248e344d2252.jpg",
+      "description": "<p>2026年最後の配信です！今回は2026年振り返り、ということで印象に残ったドラマ・映画、買ってよかったもの、美味しかったもの、出会った人たち、マンション建替えを軸に振り返りつつ、2027年にやってみたいことをダラダラ話しています。紅白やおせちの裏番組にどうぞ🎙️</p><p>■チャプター</p><ul><li>00:00 2026年振り返り</li><li>01:29 良かったコンテンツ</li><li>08:44 買ってよかったもの</li><li>14:29 美味しかったもの</li><li>19:16 出会った人たち</li><li>21:40 マンション建替え</li><li>22:21 総じて</li><li>26:13 2027年は...</li></ul><p>■関連リンク</p><ul><li>187. 2026イチオシ夏ドラマ / <a href=\"https://dining.fm/episodes/187\" rel=\"ugc noopener noreferrer\" target=\"_blank\">⁠https://dining.fm/episodes/187⁠</a></li><li>197. 気になる秋ドラマ2026 / <a href=\"https://dining.fm/episodes/197\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/197</a></li><li>193. 「ダウンタイム」キャスティング良すぎ / <a href=\"https://dining.fm/episodes/193\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/193</a></li><li>168. 倍速で進む日曜劇場「リブート」 / <a href=\"https://dining.fm/episodes/168\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/168</a></li><li>182. ひつじ探偵団、侮れぬ / <a href=\"https://dining.fm/episodes/182\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/182</a></li><li>174. 九条の大罪 シーズン2早く頼む / <a href=\"https://dining.fm/episodes/174\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/174</a></li><li>176. プラダを着た悪魔2を見るために20年遅れで1を見た / <a href=\"https://dining.fm/episodes/176\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/176</a></li><li>189. カナダに届け！我が家のレシピとunisの高級デザートコース / <a href=\"https://dining.fm/episodes/189\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/189</a></li><li>198. KGLMCの新月祭ライブと引き継ぎ問題 / <a href=\"https://dining.fm/episodes/198\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/198</a></li><li>195. AfterGlowでネキとご挨拶で感無量 / <a href=\"https://dining.fm/episodes/195\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/195</a></li><li>188. 麻布台ヒルズの「Hills Parfait Collection」 / <a href=\"https://dining.fm/episodes/188\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/188</a></li><li>196. 仙台うまいもんと移住イメトレ / <a href=\"https://dining.fm/episodes/196\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/196</a></li><li>203. 京都移住イメトレ / <a href=\"https://dining.fm/episodes/203\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://dining.fm/episodes/203</a></li></ul><p><br /></p>",
+      "enclosureUrl": "https://anchor.fm/s/d89790f4/podcast/play/132677378/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2026-11-31%2F441136388-44100-2-0c0c78d276917.mp3",
+      "spotifyId": "1ZMYiT1EsRabQlh4PLP4kw",
+      "applePodcastId": "1000810247373",
+      "youtubeId": "uZ8vylw5dlo",
+      "relatedEpisodeIds": [
+        187,
+        197,
+        193,
+        168,
+        182,
+        174,
+        176,
+        189,
+        198,
+        195,
+        188,
+        196,
+        203
+      ]
+    },
     {
       "id": 203,
       "title": "京都移住イメトレ",
@@ -15,11 +42,7 @@
       "applePodcastId": "1000809583941",
       "youtubeId": "L-IC_23WnHs",
       "relatedEpisodeIds": [
-        25,
-        160,
-        117,
-        170,
-        122
+        196
       ]
     },
     {
@@ -34,8 +57,9 @@
       "applePodcastId": "1000806010276",
       "youtubeId": "24BXsU1Eu0w",
       "relatedEpisodeIds": [
-        194,
-        201
+        201,
+        190,
+        184
       ]
     },
     {
@@ -50,7 +74,8 @@
       "applePodcastId": "1000804671750",
       "youtubeId": "0rQik_OyjDw",
       "relatedEpisodeIds": [
-        202
+        202,
+        183
       ]
     },
     {
@@ -64,11 +89,7 @@
       "spotifyId": "1QK5TwOWapTL8e6p00TLYi",
       "applePodcastId": "1000803831932",
       "youtubeId": "F_HXyC47YQk",
-      "relatedEpisodeIds": [
-        194,
-        198,
-        190
-      ]
+      "relatedEpisodeIds": []
     },
     {
       "id": 199,
@@ -97,8 +118,7 @@
       "applePodcastId": "1000800823710",
       "youtubeId": "tEnPhwRvmgY",
       "relatedEpisodeIds": [
-        194,
-        185
+        199
       ]
     },
     {
@@ -113,8 +133,6 @@
       "applePodcastId": "1000799419676",
       "youtubeId": "WDY2DjrNjwM",
       "relatedEpisodeIds": [
-        190,
-        193,
         187
       ]
     },
@@ -130,10 +148,8 @@
       "applePodcastId": "1000796914831",
       "youtubeId": "N_eXvITnbCo",
       "relatedEpisodeIds": [
-        25,
-        194,
-        170,
-        198
+        203,
+        194
       ]
     },
     {
@@ -163,9 +179,9 @@
       "applePodcastId": "1000791866044",
       "youtubeId": "OkyCG80vXi8",
       "relatedEpisodeIds": [
-        198,
+        196,
         195,
-        196
+        198
       ]
     },
     {
@@ -205,9 +221,7 @@
       "spotifyId": "4f8LEwE83foUbOrOVYzzZE",
       "applePodcastId": "1000788127388",
       "youtubeId": "yHuvas0O77c",
-      "relatedEpisodeIds": [
-        198
-      ]
+      "relatedEpisodeIds": []
     },
     {
       "id": 190,
@@ -221,8 +235,7 @@
       "applePodcastId": "1000785309727",
       "youtubeId": "JGa0sz4SmUU",
       "relatedEpisodeIds": [
-        198,
-        194
+        202
       ]
     },
     {
@@ -249,10 +262,7 @@
       "spotifyId": "4wI3MlTzokrkfl0b0fISB0",
       "applePodcastId": "1000779530457",
       "youtubeId": "qNrLQJFozWE",
-      "relatedEpisodeIds": [
-        170,
-        189
-      ]
+      "relatedEpisodeIds": []
     },
     {
       "id": 187,
@@ -266,8 +276,7 @@
       "applePodcastId": "1000778415938",
       "youtubeId": "SD2UvpnLSME",
       "relatedEpisodeIds": [
-        193,
-        200
+        197
       ]
     },
     {
@@ -282,8 +291,6 @@
       "applePodcastId": "1000777344669",
       "youtubeId": "aJNmCQyRcBc",
       "relatedEpisodeIds": [
-        193,
-        198,
         190
       ]
     },
@@ -299,8 +306,7 @@
       "applePodcastId": "1000776446712",
       "youtubeId": "_mC5dn8xHvE",
       "relatedEpisodeIds": [
-        199,
-        198
+        199
       ]
     },
     {
@@ -314,7 +320,12 @@
       "spotifyId": "4E0Ir08DXLVMLsq5YU7vkn",
       "applePodcastId": "1000775522402",
       "youtubeId": "PNs4UqGlhuw",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        174,
+        190,
+        202,
+        168
+      ]
     },
     {
       "id": 183,
@@ -340,87 +351,49 @@
       "spotifyId": "5vt7fehov6UN5XGIJvVVpG",
       "applePodcastId": "1000773604082",
       "youtubeId": "7mLY6gw9QOU",
+      "relatedEpisodeIds": []
+    },
+    {
+      "id": 176,
+      "title": "プラダを着た悪魔2を見るために20年遅れで1を見た",
+      "publishedAt": "2026-05-06T15:28:31.000Z",
+      "duration": "00:28:06",
+      "imageUrl": "https://d3t3ozftmdmh3i.cloudfront.net/staging/podcast_uploaded_episode/36238117/36238117-1778081297834-311135a744694.jpg",
+      "description": "<p>（※今回ネタバレありです）</p><p>今回は「プラダを着た悪魔2」について。</p><p>上映開始から爆発的の本作。katsumaは恥ずかしながら1をなんだかんだで見たことがなかったので、これを機にやっと見たのですが、世間で大人気だった理由もやっとわかりましたね。。（遅）</p><p>その流れで見た2ですが、これまた良かったです！いろんな意見も目にしますが、このメンバーを再集結させて続編が見れるだけでも十分だし、随所で感じる1のセルフオマージュや、後半のミラノを中心に予算のかけ方までとにかく最高！</p><p>■ 参考リンク</p><ul><li>【UG# 362】2020/10/11 『プラダを着た悪魔』で分かるYouTubeのモーニングルーティンが履修科目である理由 新春映画解説特集 / <a href=\"https://www.youtube.com/watch?v=l3nwZ4uUasE\" target=\"_blank\" rel=\"noopener noreferer\">https://www.youtube.com/watch?v=l3nwZ4uUasE</a></li><li>プラダを着た悪魔2 / <a href=\"https://www.20thcenturystudios.jp/movies/devil-wears-prada2\" target=\"_blank\" rel=\"noopener noreferer\">https://www.20thcenturystudios.jp/movies/devil-wears-prada2</a></li></ul><p>■チャプター</p><ul><li>00:00 20年遅れでプラダを着た悪魔を見る</li><li>03:45 もう一度プラダを着た悪魔の話を</li><li>05:15 プラダを着た悪魔2</li><li>06:08 原作の続編</li><li>07:13 全体を見ると</li><li>07:49 炎上騒ぎは何だったの</li><li>10:40 1をどれだけ見てるか</li><li>11:25 出てくる人たち</li><li>18:39 予算のかけ方</li><li>21:20 現実との対比</li><li>24:10 また見たい！</li><li>25:20 お便り紹介〜Lyrique感想</li></ul><p>■ PR</p><p>5/9~10 に開催されるPODCAST WEEKEND 2026。dining.fm は5/10(日)に出店します。都内近郊にお住まいの方で、お時間ある方はぜひ遊びにきてください☝️</p><ul><li>日程：2026年5月9日(土) - 5月10日(日) 10:00 - 19:00</li><li>場所：HOME/WORK VILLAGE 〈屋外・校庭エリア〉</li><li>入場無料</li></ul>",
+      "enclosureUrl": "https://anchor.fm/s/d89790f4/podcast/play/119579847/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2026-4-6%2Fba0063ef-f241-f732-e6e5-dd12cfa3f6e0.mp3",
+      "spotifyId": "0xY6R7N2DZt7Ci082j4oqc",
+      "applePodcastId": "1000766467017",
+      "youtubeId": "0_LwqbsmcF4",
+      "relatedEpisodeIds": []
+    },
+    {
+      "id": 174,
+      "title": "九条の大罪 シーズン2早く頼む",
+      "publishedAt": "2026-04-19T05:06:11.000Z",
+      "duration": "00:37:02",
+      "imageUrl": "https://d3t3ozftmdmh3i.cloudfront.net/staging/podcast_uploaded_episode/36238117/36238117-1776575148973-9d3d92c88232b.jpg",
+      "description": "<p>今回は一気見したNetflixドラマ「九条の大罪」について。半グレものコンテンツが好みの我が家にとって、ストーリーも良いのですが、出演している役者の方も魅力的すぎる人ばかりでかなり良い。。！最終話がかなり中途半端に終わっているので、早急にシーズン2を見たい！！！</p><p>その他、Netflix映画「爆弾」「近畿地方のある場所について」の感想、「今週の美味しいものニュース」から「日本橋三越 イタリア展」「伊勢丹新宿 フランス展」「伊勢丹浦和 スコーンパーティー」の紹介も。</p><p><br></p><p>■ 関連トピック</p><ul><li>九条の大罪 / <a href=\"https://www.netflix.com/jp/title/81581947\" target=\"_blank\" rel=\"noopener noreferer\">https://www.netflix.com/jp/title/81581947</a></li><li>スズキタゴサク構文 / <a href=\"https://x.com/MO5Nxi447F82258/status/2043244789639070065\" target=\"_blank\" rel=\"noopener noreferer\">https://x.com/MO5Nxi447F82258/status/2043244789639070065</a></li><li>イタリア展 2026 / <a href=\"https://www.mistore.jp/shopping/event/nihombashi_e/italia_50\" target=\"_blank\" rel=\"noopener noreferer\">https://www.mistore.jp/shopping/event/nihombashi_e/italia_50</a></li><li>フランス展 2026 / <a href=\"https://www.mistore.jp/shopping/event/shinjuku_e/france_10\" target=\"_blank\" rel=\"noopener noreferer\">https://www.mistore.jp/shopping/event/shinjuku_e/france_10</a></li><li>スコーン＆TEAパーティー / <a href=\"https://www.mistore.jp/store/urawa/event_calendar/scone_15.html\" target=\"_blank\" rel=\"noopener noreferer\">https://www.mistore.jp/store/urawa/event_calendar/scone_15.html</a></li></ul><p>■ チャプター</p><ul><li>00:00 九条の大罪</li><li>02:48 あらすじ</li><li>04:34 世界中で第人気</li><li>05:21 柳楽優弥お久しぶり</li><li>06:02 松村北斗の安定感</li><li>07:23 町田啓太かっこいい</li><li>09:04 ムロツヨシのバランス</li><li>11:37 後藤剛範の本物さ</li><li>13:43 吉村界人と池田エライザのNetflix御用達感</li><li>15:07 黒崎煌代と石川瑠華の演技がすごい</li><li>17:00 シーズン2どうなるの</li><li>21:38 爆弾</li><li>25:33 近畿地方のある場所について</li><li>29:06 今週の美味しいものニュース</li><li>34:05 お便り</li></ul>",
+      "enclosureUrl": "https://anchor.fm/s/d89790f4/podcast/play/118677013/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2026-3-19%2F422363932-44100-2-e57e7481efc77.mp3",
+      "spotifyId": "1l0IAOiW1CS6ac0f6SbT2I",
+      "applePodcastId": "1000762210680",
+      "youtubeId": "dzy4u-tKBwc",
       "relatedEpisodeIds": [
-        198,
-        160
+        184
       ]
     },
     {
-      "id": 170,
-      "title": "名古屋うまいもん旅行記",
-      "publishedAt": "2026-03-21T16:30:00.000Z",
-      "duration": "00:37:52",
-      "imageUrl": "https://d3t3ozftmdmh3i.cloudfront.net/staging/podcast_uploaded_episode/36238117/36238117-1774109884371-efcd32fccbcbf.jpg",
-      "description": "<p>3週間ぶりのdaikokuさん登場回。</p><p>前回話しそびれた名古屋旅行から、Liriqueのデセール、ひつまぶし名古屋備長のひつまぶしと白焼き、SHRUB COFEE など、美味いもののレポートに合わせて、「ラシックはちょうどいい 」などについて話しています。</p><p>後半は、目黒川のぼんぼり情報、ロゴリニューアルについての続報についても。</p><p>■関連トピック</p><ul><li>Lyrique / <a href=\"http://lyrique-dessert.com/\" target=\"_blank\" rel=\"ugc noopener noreferrer\">http://lyrique-dessert.com/</a></li><li>X - @kotsuru0812 / <a href=\"https://x.com/kotsuru0812/status/2034891301980881391\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://x.com/kotsuru0812/status/2034891301980881391</a></li><li>ひつまぶし 名古屋備長 / <a href=\"https://www.hitsumabushi.co.jp/\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://www.hitsumabushi.co.jp/</a></li><li>SHRUB COFFEE / <a href=\"https://shrubcoffee.com/\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://shrubcoffee.com/</a></li></ul><p>■チャプター</p><ul><li>00:00 3週間ぶりのdaikoku</li><li>01:59 とにかく寒かった名古屋</li><li>03:15 大都会名古屋</li><li>04:45 Lyriqueのデセール</li><li>16:48 LACHICが気になる</li><li>21:17 ひつまぶし 名古屋 備長</li><li>24:46 SHRUB COFFEE NAGOYA</li><li>28:08 名古屋、住めそう？</li><li>30:35 お便り紹介</li><li>31:17 目黒川のぼんぼり</li><li>32:36 新ロゴ</li></ul>",
-      "enclosureUrl": "https://anchor.fm/s/d89790f4/podcast/play/117274007/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2026-2-21%2F420494100-44100-2-6a639cf26ddfc.mp3",
-      "spotifyId": "2MtQLu33lB8BjWIJYBQosY",
-      "applePodcastId": "1000756489912",
-      "youtubeId": "2uf2iqUeUa0",
+      "id": 168,
+      "title": "倍速で進む日曜劇場「リブート」",
+      "publishedAt": "2026-03-01T12:21:51.000Z",
+      "duration": "00:28:10",
+      "imageUrl": "https://d3t3ozftmdmh3i.cloudfront.net/staging/podcast_uploaded_episode/36238117/36238117-1772367623310-eb921c1b67d59.jpg",
+      "description": "<p>今回はTBS日曜劇場「リブート」について。</p><p>1人2役を完璧に演じ分ける鈴木亮平さんの演技がとにかく凄すぎ。「ショート動画時代の連続ドラマ」と評されるほど、毎回「もう終わったの？」と言うレベルの目まぐるしい展開でドンドン突き進むこのドラマに魅了されすぎています。考察系YouTuberも久々に盛り上がりを感じるこのドラマ、まだ見てない人はとにかく早く観てほしい！</p><p>後半は「外さない差し入れ」をお題に、daikokuさんから「会社員時代にもらって嬉しかった手土産」について。</p><p>【告知】<br>今年の5/9, 10に開催されるPodcast Weekend 2026 2日目に出店します！5/10(日)、お時間ある方はぜひ遊びにきてください！</p><p>■ 参考リンク</p><ul><li>ドラマ『リブート』レビュー 特殊設定と鈴木亮平の演技で気付いた「人間性の滲み方」/ <a href=\"https://niewmedia.com/specials/2602reboot_ediwsk_wrfrsw/\" target=\"_blank\" rel=\"noopener noreferer\">https://niewmedia.com/specials/2602reboot_ediwsk_wrfrsw/</a></li><li>@ryoheiheisuzuki / <a href=\"https://x.com/ryoheiheisuzuki/status/2026799680999535008\" target=\"_blank\" rel=\"noopener noreferer\">https://x.com/ryoheiheisuzuki/status/2026799680999535008</a></li><li>【リブート】一香（夏海）の目的と９８億円の行方について／5話 感想 考察《すけまる/冬秋》 / <a href=\"https://www.youtube.com/watch?v=6XLLcc5KQEI\" target=\"_blank\" rel=\"noopener noreferer\">https://www.youtube.com/watch?v=6XLLcc5KQEI</a></li><li>虎ノ門 岡埜栄泉 / <a href=\"https://www.wagashi.or.jp/tokyo_link/shop/0409.htm\" target=\"_blank\" rel=\"noopener noreferer\">https://www.wagashi.or.jp/tokyo_link/shop/0409.htm</a></li><li>竹隆庵岡埜 / <a href=\"http://www.chikuryuan-okano.com/\" target=\"_blank\" rel=\"noopener noreferer\">http://www.chikuryuan-okano.com/</a></li><li>銀座 花のれん / <a href=\"https://www.ginzahananoren.co.jp/items\" target=\"_blank\" rel=\"noopener noreferer\">https://www.ginzahananoren.co.jp/items</a></li><li>豆源 / <a href=\"https://www.mamegen.com/\" target=\"_blank\" rel=\"noopener noreferer\">https://www.mamegen.com/</a></li><li>銀座ウエスト / <a href=\"https://www.ginza-west.com\" target=\"_blank\" rel=\"noopener noreferer\">https://www.ginza-west.com</a></li><li>東京會舘 / <a href=\"https://www.tokyokaikan-shop.jp/\" target=\"_blank\" rel=\"noopener noreferer\">https://www.tokyokaikan-shop.jp/</a></li><li>フォートナム&amp;メイソン/ <a href=\"https://fortnumandmason.co.jp\" target=\"_blank\" rel=\"noopener noreferer\">https://fortnumandmason.co.jp</a></li></ul><p>■ チャプター</p><ul><li>00:00 TBS日曜劇場「リブート」</li><li>01:42 あらすじ</li><li>05:57 鈴木亮平の演じ分け</li><li>08:42 撮影方法</li><li>11:44 考察系YouTuber</li><li>15:14 脇を固めるいつもの人たち</li><li>16:44 後半も楽しみ</li><li>18:23 今週のおいしいものニュース：外さない手土産</li><li>25:13 お便り：カバー画像の変更</li></ul>",
+      "enclosureUrl": "https://anchor.fm/s/d89790f4/podcast/play/116216225/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2026-2-1%2F419050260-44100-2-135a78822127f.mp3",
+      "spotifyId": "3ojIWJIy3q3hwLERwxNyq7",
+      "applePodcastId": "1000752309396",
+      "youtubeId": "3EXq8kLWWn8",
       "relatedEpisodeIds": [
-        117,
-        196
-      ]
-    },
-    {
-      "id": 160,
-      "title": "要するにキャッチボールやりたい",
-      "publishedAt": "2026-01-04T13:04:27.000Z",
-      "duration": "00:42:24",
-      "imageUrl": "https://d3t3ozftmdmh3i.cloudfront.net/staging/podcast_uploaded_episode/36238117/36238117-1767531790177-71e07f733cc2e.jpg",
-      "description": "<p>2026 最初の配信は、年末年始のよもやま話と今年やってみたいことについて。中盤かなり意見割れながら話していますが、最終的に収束する流れをお楽しみください☕</p><p><strong>トピック</strong></p><ul><li>00:00 2025-2026</li><li>01:01 実家に戻って</li><li>06:20 ギャルソンお守り</li><li>09:13 サロショ2026オンラインストア</li><li>12:13 成瀬は都を駆け抜ける</li><li>15:41 ひらやすみ</li><li>18:45 馬に興味あり</li><li>22:08 物理グッズに興味あり</li><li>23:43 メンバーシップに興味あり</li><li>26:02 「ちょっと」気になる</li><li>29:27 要するにキャッチボールやりたい</li><li>38:18 おいしいものニュース〜京都八百一のおせち</li></ul><p><strong>参考リンク</strong></p><ul><li>成田山圓能寺 / <a href=\"https://ennoji.or.jp/\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://ennoji.or.jp/</a></li><li>成瀬は都を駆け抜ける / <a href=\"https://amzn.to/4aJWPHY\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://amzn.to/4aJWPHY</a></li><li>【大絶賛】東野幸治と佐久間Pが今年のエンタメを熱弁する！今年もやってきた&quot;エンタメ発表会2025&quot; / <a href=\"https://www.youtube.com/watch?v=_ITy_QEvHvM\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://www.youtube.com/watch?v=_ITy_QEvHvM</a></li><li>東京乗馬倶楽部 / <a href=\"https://www.tokyo-rc.or.jp/lesson/hajimete.php\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://www.tokyo-rc.or.jp/lesson/hajimete.php</a></li><li>京都 八百一 / <a href=\"https://www.azabudai-hills.com/shop_list/1003.html\" target=\"_blank\" rel=\"ugc noopener noreferrer\">https://www.azabudai-hills.com/shop_list/1003.html</a></li></ul>",
-      "enclosureUrl": "https://anchor.fm/s/d89790f4/podcast/play/113473659/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2026-0-4%2F527300d1-8dcf-3dd5-8977-68c6f5ab015a.mp3",
-      "spotifyId": "5wwkcNeoD4yHimOoWP0og7",
-      "applePodcastId": "1000743692160",
-      "youtubeId": "mgfTyv2wlOQ",
-      "relatedEpisodeIds": [
-        198,
-        122,
-        170
-      ]
-    },
-    {
-      "id": 122,
-      "title": "杉崎花に圧倒される「片思い世界」（ネタバレあり）",
-      "publishedAt": "2025-04-06T00:00:00.000Z",
-      "duration": "00:34:30",
-      "imageUrl": "https://d3t3ozftmdmh3i.cloudfront.net/staging/podcast_uploaded_episode/36238117/36238117-1743875943199-7d0a1b57b0602.jpg",
-      "description": "<p>今回は、映画「片思い世界」感想回（ネタバレあり）。</p><p>坂元裕二作品 x 広瀬すずさん、杉咲花さん、清原果耶さんと旬の人を揃えたことでどういう仕上がりになるか楽しみにしていたので予習なしで行きましたが、いろんな意味で予想を裏切られる展開に。そんな中でも、杉咲花さんの圧倒的な演技力はやはり群を抜いて素晴らしかった。。。！</p><p>後半は、最近オープンしたTAKANAWA GATEWAY CITYの様子も。</p><ul><li><a href=\"https://kataomoisekai.jp/\" target=\"_blank\" rel=\"noopener noreferer\">片思い世界</a></li><li><a href=\"https://www.takanawagateway-city.com/\" target=\"_blank\" rel=\"noopener noreferer\">TAKANAWA GATEWAY CITY</a></li><li><a href=\"https://www.instagram.com/boulangerie_seijiasakura/\" target=\"_blank\" rel=\"noopener noreferer\">BOULANGERIE SEIJI ASAKURA</a></li></ul>",
-      "enclosureUrl": "https://anchor.fm/s/d89790f4/podcast/play/100883498/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2025-3-5%2F27436c1d-26c0-fca5-2c1d-966c2dc0ed71.mp3",
-      "spotifyId": "6fanaD9YIryWWCq6fCkMMJ",
-      "applePodcastId": "1000702343309",
-      "youtubeId": "INHpamqoR24",
-      "relatedEpisodeIds": [
-        160
-      ]
-    },
-    {
-      "id": 117,
-      "title": "御殿場アウトレット探訪記",
-      "publishedAt": "2025-03-02T00:00:00.000Z",
-      "duration": "00:27:33",
-      "imageUrl": "https://d3t3ozftmdmh3i.cloudfront.net/staging/podcast_uploaded_episode/36238117/36238117-1740831784048-2d082ad038479.jpg",
-      "description": "<p>初めて御殿場アウトレットに行ってきました！</p><p>というわけで、御殿場探訪記として、小田急と鯛茶漬け、追い塩ピザ、値引かれない撒き餌Tシャツ、イチオシ穴場、デニムとジャージだけ安いGUCCI、などについて話しています👕</p><p>YouTubeではvlogの様子を含む動画を公開しています。</p><p><a href=\"https://www.youtube.com/watch?v=f0UAYRFlXEo\" target=\"_blank\" rel=\"noopener noreferer\">https://www.youtube.com/watch?v=f0UAYRFlXEo</a></p>",
-      "enclosureUrl": "https://anchor.fm/s/d89790f4/podcast/play/99211492/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2025-2-1%2F6fd90bac-5dc3-83f5-337c-2043116df94a.mp3",
-      "spotifyId": "1wa0V753lND9i1qeYNuHOa",
-      "applePodcastId": "1000697064574",
-      "youtubeId": "f0UAYRFlXEo",
-      "relatedEpisodeIds": [
-        170
-      ]
-    },
-    {
-      "id": 25,
-      "title": "この夏、泊まるなら",
-      "publishedAt": "2023-07-09T01:45:00.000Z",
-      "duration": "00:37:32",
-      "imageUrl": "https://d3t3ozftmdmh3i.cloudfront.net/staging/podcast_uploaded_episode/36238117/36238117-1688898997798-f79dc5df802a3.jpg",
-      "description": "<p>「そろそろ夏休みの計画建てねば！」と焦っている方向け。今回は「夏休みに泊まるなら」な観点で我が家的に勧めたい国内ホテル情報３選で「HOTEL THE MITSUI KYOTO」「W大阪」「ANAインターコンチネンタル万座ビーチリゾート」をご紹介🎐</p>\n<ul>\n <li><a href=\"https://www.marriott.com/ja/hotels/osalc-hotel-the-mitsui-kyoto-a-luxury-collection-hotel-and-spa/overview/\" target=\"_blank\" rel=\"noopener noreferer\">HOTEL THE MITSUI KYOTO</a> </li>\n <li><a href=\"https://www.marriott.com/ja/hotels/osaow-w-osaka/overview/\" target=\"_blank\" rel=\"noopener noreferer\">W大阪</a></li>\n <li><a href=\"https://www.anaintercontinental-manza.jp/\" target=\"_blank\" rel=\"noopener noreferer\">ANAインターコンチネンタル万座ビーチリゾート</a></li>\n <li><a href=\"https://www.princehotels.co.jp/kioicho/\" target=\"_blank\" rel=\"noopener noreferer\">ザ・プリンスギャラリー 東京紀尾井町</a></li>\n  <li><a href=\"https://www.ritzcarlton.com/ja/hotels/tyonz-the-ritz-carlton-nikko/overview/\" target=\"_blank\" rel=\"noopener noreferer\">ザ・リッツ・カールトン日光</a></li>\n  <li><a href=\"https://hotel-tiad.com/\" target=\"_blank\" rel=\"noopener noreferer\">TIAD，オートグラフ コレクション</a></li>\n  <li><a href=\"https://www.the-westin-sendai.com/\" target=\"_blank\" rel=\"noopener noreferer\">ウェスティンホテル仙台</a></li>\n  <li><a href=\"https://karuizawa.hotelindigo.com/\" target=\"_blank\" rel=\"noopener noreferer\">ホテルインディゴ軽井沢</a></li>\n  <li><a href=\"https://anaicbeppu.com/\" target=\"_blank\" rel=\"noopener noreferer\">ANAインターコンチネンタル別府</a></li>\n</ul>\n<p><br></p>",
-      "enclosureUrl": "https://anchor.fm/s/d89790f4/podcast/play/73180415/https%3A%2F%2Fd3ctxlq1ktw2nl.cloudfront.net%2Fstaging%2F2023-6-9%2F90f5bcf3-7f45-a187-a547-fad05df7e24e.mp3",
-      "spotifyId": "2dF8ZXZtKPLeLP5hBOE0cN",
-      "applePodcastId": "1000620333409",
-      "youtubeId": null,
-      "relatedEpisodeIds": [
-        196
+        184
       ]
     }
   ]
