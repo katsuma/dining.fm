@@ -697,3 +697,31 @@ def test_only_names_that_are_too_long_are_cut():
     assert fitted("IMG_1", "-9.jpg") == "IMG_1-9.jpg"
     one, other = fitted("a" * 260 + "1", ".jpg"), fitted("a" * 260 + "2", ".jpg")
     assert one != other and max(len(one), len(other)) <= 250 and one.endswith(".jpg")
+
+
+def test_a_video_without_stills_for_the_face_check_does_not_stop_the_others(monkeypatch, tmp_path):
+    names = ["broken", "full", "good"]
+    for name in names:
+        (tmp_path / name).write_text("")
+
+    def sheet(path, times):
+        if path.name == "broken":
+            raise subprocess.CalledProcessError(1, "ffmpeg")
+        if path.name == "full":
+            raise OSError("no space left")
+        return Image.new("RGB", (4, 4))
+    monkeypatch.setattr(materials, "_sheet", sheet)
+    asked = answering(lambda schema, prompt, captions: {"items": [{"file": c, "bad": []} for c in captions]}, monkeypatch, materials)
+    counted = []
+    monkeypatch.setattr(materials.progress, "advance", lambda by=1, cached=None: counted.append(cached))
+
+    def checked(*some):
+        problems = []
+        items = materials.recheck([scene(n, "meal", faces="others_small") for n in some], tmp_path, tmp_path, "m", problems)
+        return {i["file"]: (i["faces"], i["usable"]) for i in items}, problems
+    found, problems = checked(*names)
+    assert found == {"broken": ("unknown", []), "full": ("unknown", []), "good": ("others_small", [[0, 9]])}
+    assert [captions for _, captions in asked] == [["good"]]
+    assert len(problems) == 1 and "2個: broken、full" in problems[0]
+    assert checked("broken")[0] == {"broken": ("unknown", [])}
+    assert len(asked) == 1 and counted == [False]  # nothing to ask, but the step is over

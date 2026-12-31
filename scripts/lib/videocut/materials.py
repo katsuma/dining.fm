@@ -191,8 +191,17 @@ def recheck(items, folder, cache_dir, model, problems):
     failed = {}
 
     def look(batch):
-        pictures = [(plain(i["file"]), closeup(i).read_bytes()) for i in batch]
-        return _told(batch, lambda read: ask(RECHECK, RECHECK_SCHEMA, model, cache_dir / "claude", pictures, read),
+        ready, pictures = [], []
+        for i in batch:
+            try:
+                pictures.append((plain(i["file"]), closeup(i).read_bytes()))
+                ready.append(i)
+            except (OSError, subprocess.CalledProcessError) as error:
+                failed[i["file"]] = str(error)
+        if not ready:
+            progress.advance(cached=False)
+            return {}
+        return _told(ready, lambda read: ask(RECHECK, RECHECK_SCHEMA, model, cache_dir / "claude", pictures, read),
                      "answer about", failed)
 
     def closeup(i):
