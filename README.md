@@ -62,9 +62,10 @@ shows (no embeddings or transcripts).
    description, in the order written. All of them are shown.
 2. Episodes that link to this one in the same way, except round-ups that
    link to more than 5 episodes.
-3. The nearest episodes by embedding, if they are near enough.
+3. The most similar episodes, by embedding and by the words of the title
+   and description, if they are similar enough.
 
-2 and 3 fill the list up to 5. An episode with nothing close to it shows
+2 and 3 fill the list up to 5. An episode with nothing similar to it shows
 fewer, or no related episodes at all. To make an episode appear for sure,
 put its URL in the description.
 

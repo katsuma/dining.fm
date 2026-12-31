@@ -1,7 +1,7 @@
 {
   "format": 1,
   "kind": "sample",
-  "generatedAt": "2026-12-31T07:57:56.853Z",
+  "generatedAt": "2026-12-31T08:03:27.055Z",
   "episodes": [
     {
       "id": 204,
@@ -41,7 +41,10 @@
       "spotifyId": "05tNEhlM5AQNjsBD3SEe9S",
       "applePodcastId": "1000809583941",
       "youtubeId": "L-IC_23WnHs",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        196,
+        185
+      ]
     },
     {
       "id": 202,
@@ -55,7 +58,9 @@
       "applePodcastId": "1000806010276",
       "youtubeId": "24BXsU1Eu0w",
       "relatedEpisodeIds": [
-        201
+        201,
+        190,
+        184
       ]
     },
     {
@@ -70,7 +75,8 @@
       "applePodcastId": "1000804671750",
       "youtubeId": "0rQik_OyjDw",
       "relatedEpisodeIds": [
-        202
+        202,
+        183
       ]
     },
     {
@@ -98,7 +104,8 @@
       "applePodcastId": "1000802085150",
       "youtubeId": "LSZJpqrTvqk",
       "relatedEpisodeIds": [
-        185
+        185,
+        198
       ]
     },
     {
@@ -112,7 +119,10 @@
       "spotifyId": "7Ch55VaBLoc91Yvbt84A0N",
       "applePodcastId": "1000800823710",
       "youtubeId": "tEnPhwRvmgY",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        199,
+        185
+      ]
     },
     {
       "id": 197,
@@ -125,7 +135,9 @@
       "spotifyId": "1SdRUBtGwYs18VE4jr9cfs",
       "applePodcastId": "1000799419676",
       "youtubeId": "WDY2DjrNjwM",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        187
+      ]
     },
     {
       "id": 196,
@@ -138,7 +150,10 @@
       "spotifyId": "1IV0AzDuYZ2G908kOQrd92",
       "applePodcastId": "1000796914831",
       "youtubeId": "N_eXvITnbCo",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        203,
+        194
+      ]
     },
     {
       "id": 195,
@@ -152,7 +167,8 @@
       "applePodcastId": "1000794597036",
       "youtubeId": "OpFzlQH8iRM",
       "relatedEpisodeIds": [
-        194
+        194,
+        198
       ]
     },
     {
@@ -167,6 +183,7 @@
       "applePodcastId": "1000791866044",
       "youtubeId": "OkyCG80vXi8",
       "relatedEpisodeIds": [
+        196,
         195
       ]
     },
@@ -220,7 +237,9 @@
       "spotifyId": "5rpZh0S67Ljaf0f1ohCajO",
       "applePodcastId": "1000785309727",
       "youtubeId": "JGa0sz4SmUU",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        202
+      ]
     },
     {
       "id": 189,
@@ -260,7 +279,7 @@
       "applePodcastId": "1000778415938",
       "youtubeId": "SD2UvpnLSME",
       "relatedEpisodeIds": [
-        204
+        197
       ]
     },
     {
@@ -274,7 +293,9 @@
       "spotifyId": "5gzr21bat5I9X4XDyrWQ8D",
       "applePodcastId": "1000777344669",
       "youtubeId": "aJNmCQyRcBc",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        190
+      ]
     },
     {
       "id": 185,
@@ -302,7 +323,12 @@
       "spotifyId": "4E0Ir08DXLVMLsq5YU7vkn",
       "applePodcastId": "1000775522402",
       "youtubeId": "PNs4UqGlhuw",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        202,
+        174,
+        190,
+        168
+      ]
     },
     {
       "id": 183,
@@ -354,7 +380,9 @@
       "spotifyId": "1l0IAOiW1CS6ac0f6SbT2I",
       "applePodcastId": "1000762210680",
       "youtubeId": "dzy4u-tKBwc",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        184
+      ]
     },
     {
       "id": 168,
@@ -367,7 +395,9 @@
       "spotifyId": "3ojIWJIy3q3hwLERwxNyq7",
       "applePodcastId": "1000752309396",
       "youtubeId": "3EXq8kLWWn8",
-      "relatedEpisodeIds": []
+      "relatedEpisodeIds": [
+        184
+      ]
     }
   ]
 }

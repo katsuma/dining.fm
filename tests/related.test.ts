@@ -15,10 +15,12 @@ const links = (...ids: number[]) =>
 function episodes(
   count: number,
   {
+    titles = {},
     descriptions = {},
     pairs = [],
     far = 0.6,
   }: {
+    titles?: Record<number, string>;
     descriptions?: Record<number, string>;
     pairs?: [number, number, number][];
     far?: number;
@@ -27,6 +29,7 @@ function episodes(
   const ids = Array.from({ length: count }, (_, i) => i + 1);
   const all = ids.map((id) => ({
     id,
+    title: titles[id] ?? `Episode ${id}`,
     description: descriptions[id] ?? "<p>description</p>",
     distances: Object.fromEntries(
       ids.filter((other) => other !== id).map((other) => [other, far])
@@ -130,14 +133,48 @@ describe("relatedEpisodeIds", () => {
     const hub = Array.from({ length: 59 }, (_, i): [number, number, number] => [
       60,
       i + 1,
-      0.45,
+      0.3,
     ]);
     const related = relatedEpisodeIds(
-      episodes(60, { pairs: [...hub, [1, 2, 0.45]] })
+      episodes(60, { pairs: [...hub, [1, 2, 0.3]] })
     );
     // The same distance counts between 1 and 2, but not to the hub.
     expect(related.get(1)).toEqual([2]);
     expect(related.get(60)).toEqual([]);
+  });
+
+  it("lists episodes that share rare words, unless far by embedding", () => {
+    const related = relatedEpisodeIds(
+      episodes(60, {
+        titles: { 10: "サロショに行こう", 20: "サロショ反省会" },
+        descriptions: { 30: "<p>サロショで買ったもの</p>" },
+        pairs: [[10, 30, 0.9]],
+      })
+    );
+    expect(related.get(10)).toEqual([20]);
+    expect(related.get(20)).toContain(30);
+  });
+
+  it("ignores words that most episodes have", () => {
+    const titles = Object.fromEntries(
+      Array.from({ length: 60 }, (_, i) => [i + 1, "サロショ"])
+    );
+    expect(relatedEpisodeIds(episodes(60, { titles })).get(10)).toEqual([]);
+  });
+
+  it("ignores the titles in links to other episodes", () => {
+    const item = (id: number) =>
+      `<li>${id}. サロショ / <a href="${url(id)}">${url(id)}</a></li>`;
+    const related = relatedEpisodeIds(
+      episodes(60, {
+        titles: { 10: "サロショ" },
+        descriptions: {
+          60: `<ul>${[1, 2, 3, 4, 5, 10].map(item).join("")}</ul>`,
+        },
+      })
+    );
+    expect(related.get(60)).toContain(10);
+    expect(related.get(10)).toEqual([]);
   });
 
   it("still uses mentions for an episode without an embedding", () => {

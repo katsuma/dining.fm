@@ -8,10 +8,11 @@
 //    them, even more than RELATED_EPISODE_COUNT.
 // 2. Episodes whose description has the URL of this one, newest first,
 //    except round-ups that link to many episodes.
-// 3. The nearest episodes by embedding, if they are near enough.
+// 3. The most similar episodes, by embedding and by the words of the title
+//    and description, if they are similar enough.
 //
 // 2 and 3 only fill the list up to RELATED_EPISODE_COUNT. An episode with
-// nothing close to it gets a short list, or none.
+// nothing similar to it gets a short list, or none.
 
 export const RELATED_EPISODE_COUNT = 5;
 
@@ -19,22 +20,34 @@ export const RELATED_EPISODE_COUNT = 5;
 // the year, say). Being listed there does not make an episode related to it.
 const ROUND_UP_LINK_COUNT = 5;
 
-// A plain distance cannot tell related from unrelated: some episodes are
-// fairly near to everything, in part because their embedding was made from
-// prose and not from keywords. So a distance is compared with how near each
-// of the two episodes is to its NEIGHBOUR_COUNT nearest ones on average
-// (see closeness), and must be shorter than that by MIN_CLOSENESS.
+// Similarity is closeness by embedding plus WORD_WEIGHT times the similarity
+// of the words (0 to 1), and must be at least MIN_SIMILARITY.
 //
-// Both values were chosen by reading the lists of all 204 episodes at the
-// end of 2026. Review them if the embedding model or its input changes.
+// A plain embedding distance cannot tell related from unrelated: some
+// episodes are fairly near to everything, in part because their embedding
+// was made from prose and not from keywords. So closeness is how much
+// shorter the distance is than the mean distance of the two episodes to
+// their NEIGHBOUR_COUNT nearest ones. The words find episodes that share a
+// name or a subject the embedding misses. A pair far apart by embedding
+// (closeness under MIN_CLOSENESS) is left out whatever words it shares.
+//
+// The values were chosen by comparing the lists of all 204 episodes at the
+// end of 2026, for both wrong and missing ones. Review them if the embedding
+// model or its input changes.
 const NEIGHBOUR_COUNT = 50;
-const MIN_CLOSENESS = 0.095;
+const WORD_WEIGHT = 2;
+const MIN_SIMILARITY = 0.24;
+const MIN_CLOSENESS = -0.05;
+
+// A word in the title counts as if it were written this many times.
+const TITLE_REPEAT = 3;
 
 export type RelatedInput = {
   id: number;
+  title: string;
   description: string;
-  // Cosine distance to every other episode, by id. Empty without an
-  // embedding.
+  // Cosine distance to every other of the episodes that has an embedding, by
+  // id. Empty if this one has none.
   distances: Record<string, number>;
 };
 
@@ -53,6 +66,78 @@ function neighbourhoodDistance(distances: Record<string, number>): number {
     .sort((a, b) => a - b)
     .slice(0, NEIGHBOUR_COUNT);
   return nearest.reduce((sum, d) => sum + d, 0) / nearest.length;
+}
+
+const segmenter = new Intl.Segmenter("ja", { granularity: "word" });
+
+function words(text: string): string[] {
+  return [...segmenter.segment(text.normalize("NFKC").toLowerCase())]
+    .filter((s) => s.isWordLike)
+    .map((s) => s.segment)
+    .filter(
+      (word) =>
+        word.length > 1 &&
+        !/^\d+$/.test(word) &&
+        // Particles, auxiliaries and the like.
+        !/^[ぁ-ん]{2,3}$/.test(word)
+    );
+}
+
+// The text of a description, without list items that link to other episodes:
+// their titles say what those episodes are about, not this one.
+function ownText(description: string): string {
+  return description
+    .replace(/<li\b[^>]*>.*?<\/li>/gis, (item) =>
+      mentionedEpisodeIds(item).length > 0 ? " " : item
+    )
+    .replace(/<[^>]+>|https?:\/\/\S+|&#?\w+;/g, " ");
+}
+
+// Unit vectors of word weights (TF-IDF). Words of only one episode are left
+// out, as they cannot match, and so are words of most episodes: they would be
+// all that a short description has.
+function wordVectors(
+  episodes: RelatedInput[]
+): Map<number, Map<string, number>> {
+  const counts = episodes.map(({ title, description }) => {
+    const count = new Map<string, number>();
+    const add = (word: string, n: number) =>
+      count.set(word, (count.get(word) ?? 0) + n);
+    for (const word of words(title)) add(word, TITLE_REPEAT);
+    for (const word of words(ownText(description))) add(word, 1);
+    return count;
+  });
+  const episodeCount = new Map<string, number>();
+  for (const count of counts) {
+    for (const word of count.keys()) {
+      episodeCount.set(word, (episodeCount.get(word) ?? 0) + 1);
+    }
+  }
+  return new Map(
+    counts.map((count, index) => {
+      const weights = [...count]
+        .filter(([word]) => {
+          const n = episodeCount.get(word)!;
+          return n > 1 && n <= episodes.length / 2;
+        })
+        .map(([word, n]): [string, number] => [
+          word,
+          (1 + Math.log(n)) *
+            Math.log(episodes.length / episodeCount.get(word)!),
+        ]);
+      const length = Math.hypot(...weights.map(([, weight]) => weight)) || 1;
+      return [
+        episodes[index].id,
+        new Map(weights.map(([word, weight]) => [word, weight / length])),
+      ];
+    })
+  );
+}
+
+function dot(a: Map<string, number>, b: Map<string, number>): number {
+  let sum = 0;
+  for (const [word, weight] of a) sum += weight * (b.get(word) ?? 0);
+  return sum;
 }
 
 // Related episode ids of every episode.
@@ -78,22 +163,33 @@ export function relatedEpisodeIds(
     }
   }
 
+  const vectors = wordVectors(episodes);
+
   return new Map(
     episodes.map(({ id, distances }) => {
-      const closeness = (other: number) =>
-        (neighbourhood.get(id)! + neighbourhood.get(other)!) / 2 -
-        distances[other];
-      const near = Object.keys(distances)
-        .map(Number)
+      const similar = Object.entries(distances)
+        .map(([key, distance]) => {
+          const other = Number(key);
+          const closeness =
+            (neighbourhood.get(id)! + neighbourhood.get(other)!) / 2 - distance;
+          const shared = dot(vectors.get(id)!, vectors.get(other)!);
+          return {
+            other,
+            closeness,
+            similarity: closeness + WORD_WEIGHT * shared,
+          };
+        })
         .filter(
-          (other) => known.has(other) && closeness(other) >= MIN_CLOSENESS
+          ({ closeness, similarity }) =>
+            closeness >= MIN_CLOSENESS && similarity >= MIN_SIMILARITY
         )
-        .sort((a, b) => closeness(b) - closeness(a));
+        .sort((a, b) => b.similarity - a.similarity)
+        .map(({ other }) => other);
 
       const related = new Set(mentions.get(id));
       const fill = [
         ...(mentionedBy.get(id) ?? []).sort((a, b) => b - a),
-        ...near,
+        ...similar,
       ];
       for (const other of fill) {
         if (related.size >= RELATED_EPISODE_COUNT) break;
