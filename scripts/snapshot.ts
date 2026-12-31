@@ -1,8 +1,8 @@
 // Makes the episode snapshots the site is built from (app/data/snapshot.ts).
 //
 //   node scripts/snapshot.ts [--out data/episodes.json]
-//     Reads every episode from the database in one query, with the related
-//     episodes computed from the embeddings, and writes a full snapshot.
+//     Reads every episode from the database in one query, chooses the
+//     related episodes (scripts/related.ts) and writes a full snapshot.
 //     Needs POSTGRES_URL (environment or .env). Read only.
 //
 //   node scripts/snapshot.ts sample [--from data/episodes.json]
@@ -26,15 +26,14 @@ import {
   type Snapshot,
   type SnapshotEpisode,
 } from "../app/data/snapshot.ts";
+import { relatedEpisodeIds, type RelatedInput } from "./related.ts";
 
-const RELATED_EPISODE_COUNT = 5;
 // Enough for a second list page (20 per page) plus room for related ones.
 const SAMPLE_LATEST_COUNT = 22;
 
-// One query for everything. Related episodes are the nearest neighbours by
-// cosine distance, as the episode page used to ask the database for at
-// runtime. The pgvector operator lives in the public schema, hence
-// OPERATOR(public.<=>).
+// One query for everything, including the cosine distance of every pair of
+// episodes, from which scripts/related.ts chooses the related ones. The
+// pgvector operator lives in the public schema, hence OPERATOR(public.<=>).
 const SNAPSHOT_QUERY = `
   SELECT
     e.id,
@@ -50,25 +49,22 @@ const SNAPSHOT_QUERY = `
     e.spotify_id AS "spotifyId",
     e.apple_podcast_id AS "applePodcastId",
     e.youtube_id AS "youtubeId",
-    COALESCE(related.ids, '{}') AS "relatedEpisodeIds"
+    COALESCE(others.distances, '{}') AS distances
   FROM diningfm.episodes e
   LEFT JOIN LATERAL (
-    SELECT array_agg(nearest.id ORDER BY nearest.distance) AS ids
-    FROM (
-      SELECT other.id,
-             other.embedding OPERATOR(public.<=>) e.embedding AS distance
-      FROM diningfm.episodes other
-      WHERE other.id <> e.id
-        AND other.embedding IS NOT NULL
-        AND e.embedding IS NOT NULL
-      ORDER BY distance
-      LIMIT ${RELATED_EPISODE_COUNT}
-    ) nearest
-  ) related ON true
+    SELECT json_object_agg(
+             other.id,
+             other.embedding OPERATOR(public.<=>) e.embedding
+           ) AS distances
+    FROM diningfm.episodes other
+    WHERE other.id <> e.id
+      AND other.embedding IS NOT NULL
+      AND e.embedding IS NOT NULL
+  ) others ON true
   ORDER BY e.id DESC
 `;
 
-type Row = SnapshotEpisode;
+type Row = Omit<SnapshotEpisode, "relatedEpisodeIds"> & RelatedInput;
 
 function option(args: string[], name: string, fallback: string): string {
   const index = args.indexOf(name);
@@ -101,6 +97,7 @@ export async function fetchSnapshot(
   await client.connect();
   try {
     const { rows } = await client.query<Row>(SNAPSHOT_QUERY);
+    const related = relatedEpisodeIds(rows);
     return {
       format: SNAPSHOT_FORMAT,
       kind: "production",
@@ -116,7 +113,7 @@ export async function fetchSnapshot(
         spotifyId: row.spotifyId,
         applePodcastId: row.applePodcastId,
         youtubeId: row.youtubeId,
-        relatedEpisodeIds: row.relatedEpisodeIds.map(Number),
+        relatedEpisodeIds: related.get(row.id) ?? [],
       })),
     };
   } finally {

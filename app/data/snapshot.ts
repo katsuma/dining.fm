@@ -36,8 +36,8 @@ export type SnapshotEpisode = {
   spotifyId: string | null;
   applePodcastId: string | null;
   youtubeId: string | null;
-  // Nearest episodes by embedding, closest first, computed by
-  // scripts/snapshot.
+  // In the order shown, chosen by scripts/related.ts. Can be empty, or
+  // longer than usual for an episode that links to many others.
   relatedEpisodeIds: number[];
 };
 
