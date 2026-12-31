@@ -21,6 +21,8 @@ sys.path.insert(0, str(SCRIPTS / "lib"))
 sys.dont_write_bytecode = True
 
 from videocut import compare, materials, montage, photos, place, preview, spec, theme, timeline  # noqa: E402
+from videocut import ask as materials_ask  # noqa: E402
+from videocut.names import fitted  # noqa: E402
 from videocut.speech import Speech, clock  # noqa: E402
 
 loader = SourceFileLoader("video_rough_cut", str(SCRIPTS / "video-rough-cut"))
@@ -652,3 +654,46 @@ def test_a_video_whose_faces_could_not_be_checked_is_not_used(monkeypatch, tmp_p
     assert len(problems) == 1 and "a" in problems[0]
     assert counted == [False]  # a failure is not an answer from the cache
     assert suggest(monkeypatch, items, SLOTS[:1])[0] == []
+
+
+def test_answers_of_every_attempt_are_kept_but_only_a_full_one_is_cached(monkeypatch, tmp_path):
+    batch = [{"file": n} for n in ("a.jpg", "b.jpg", "c.jpg")]
+
+    def told(*replies):
+        """What is known after Claude has described these files, one reply per attempt."""
+        left, failed = list(replies), {}
+
+        def run(command, **_):
+            answer = {"items": [described(n) | {"mood": str(len(left))} for n in left.pop(0)]}
+            return SimpleNamespace(returncode=0, stderr="", stdout=materials_ask.json.dumps({"type": "result", "structured_output": answer}))
+        monkeypatch.setattr(materials_ask.subprocess, "run", run)
+        found = materials._told(batch, lambda read: materials.ask("q", {}, "m", tmp_path, read=read), "description of", failed)
+        return {n: a["mood"] for n, a in found.items()}, failed, left
+    assert told(["a.jpg"], ["b.jpg"]) == ({"a.jpg": "1", "b.jpg": "0"}, {"c.jpg": "no description of c.jpg"}, [])
+    assert told(["a.jpg", "b.jpg"], ["b.jpg", "c.jpg"]) == ({"a.jpg": "1", "b.jpg": "0", "c.jpg": "0"}, {}, [])
+    assert not list(tmp_path.glob("*.json"))
+    assert told(["a.jpg", "b.jpg", "c.jpg"])[1:] == ({}, [])
+    assert len(list(tmp_path.glob("*.json"))) == 1
+
+
+@on_a_mac
+@pytest.mark.parametrize("letter", ["a", "あ", "😀"])
+def test_photos_with_the_longest_names_are_used(monkeypatch, tmp_path, letter):
+    folder, out = tmp_path / "media", tmp_path / "out"
+    folder.mkdir()
+    long = letter * (249 // (len(letter.encode("utf-16-le")) // 2))
+    names = sorted([f"{long}1.webp", f"{long}2.webp", f"{long}3.jpg"])
+    for name in names:
+        Image.new("RGB", (30, 20), "red").save(folder / name)
+    problems = []
+    found, copies = cli.files(folder, out, problems)
+    assert found == names and len(set(copies.values())) == 2 and not problems
+    answering(lambda schema, prompt, captions: {"items": [described(c) for c in captions]}, monkeypatch, materials)
+    items = materials.scan([folder / n for n in names], out / "cache", "m", print, problems, copies)
+    assert [i["file"] for i in items] == names and len({i["look"] for i in items}) == 3 and not problems
+
+
+def test_only_names_that_are_too_long_are_cut():
+    assert fitted("IMG_1", "-9.jpg") == "IMG_1-9.jpg"
+    one, other = fitted("a" * 260 + "1", ".jpg"), fitted("a" * 260 + "2", ".jpg")
+    assert one != other and max(len(one), len(other)) <= 250 and one.endswith(".jpg")

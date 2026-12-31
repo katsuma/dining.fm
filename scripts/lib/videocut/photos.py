@@ -12,6 +12,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from .names import fitted
+
 PICTURE = {".heic", ".png", ".jpg", ".jpeg", ".webp", ".avif"}
 ORIENTATION, SIDEWAYS = 0x0112, {5, 6, 7, 8}  # EXIF
 
@@ -59,7 +61,7 @@ def copy(path, folder):
     """An upright PNG of a photo, on white where it is transparent. It is only made again when the photo changes."""
     stat = path.stat()
     key = hashlib.sha256(f"{path.name}\n{stat.st_size}\n{stat.st_mtime_ns}".encode()).hexdigest()[:8]
-    out = folder / f"{path.stem} {key}.png"
+    out = folder / fitted(path.stem, f" {key}.png")
     if not out.exists():
         image = ImageOps.exif_transpose(_sips(path, form="png"))
         profile = image.info.get("icc_profile") if image.mode.startswith("RGB") else None  # not one for gray

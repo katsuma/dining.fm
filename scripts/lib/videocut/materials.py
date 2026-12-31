@@ -14,7 +14,7 @@ import progress
 
 from . import photos
 from .ask import ask
-from .names import plain, real
+from .names import fitted, plain, real
 from .timeline import VIDEO, video_length
 
 FONT = "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc"
@@ -139,7 +139,7 @@ def _kept(cache_dir, path, name, make):
     looks = cache_dir / "stills"
     looks.mkdir(parents=True, exist_ok=True)
     stat = path.stat()
-    kept = looks / f"{path.stem}-{stat.st_size}-{int(stat.st_mtime)}{name}.jpg"
+    kept = looks / fitted(path.stem, f"-{stat.st_size}-{int(stat.st_mtime)}{name}.jpg")
     if not kept.exists():
         kept.write_bytes(_jpeg(make()))
     return kept
@@ -148,22 +148,23 @@ def _kept(cache_dir, path, name, make):
 def _told(batch, question, what, failed):
     """{file: answer} of a question about these items; `question(read)` asks it.
 
-    Of a question that fails for good, the files it did answer are kept and the others go to `failed`.
+    Of a question that fails for good, the files that any attempt answered are kept and the others go
+    to `failed`. Each answer has to be complete by itself to be cached.
     """
-    names, last = [i["file"] for i in batch], {}
+    names, told = [i["file"] for i in batch], {}
 
     def read(answer):
-        last.clear()
-        last.update({a["file"]: a for a in real(answer["items"], names)})
-        if missing := [n for n in names if n not in last]:
-            raise RuntimeError(f"no {what} {', '.join(missing)}")
-        return dict(last)
+        now = {a["file"]: a for a in real(answer["items"], names)}
+        told.update(now)
+        if len(now) < len(names):
+            raise RuntimeError(f"no {what} {', '.join(n for n in names if n not in told)}")
+        return now
     try:
         return question(read)
     except RuntimeError as error:
         progress.advance(cached=False)
-        failed.update({n: str(error) for n in names if n not in last})
-        return dict(last)
+        failed.update({n: str(error) for n in names if n not in told})
+        return told
 
 
 def _report(problems, failed, what):
