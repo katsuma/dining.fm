@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 import progress
 
+from . import photos
 from .timeline import CAPTION_STYLE, CHAPTER_STYLE, VIDEO, probe, video_format
 
 W, H, FPS = 1280, 720, 60
@@ -52,7 +53,7 @@ def _write(canvas, item, style):
         anchor="rs" if style["align"] == "right" else "ms", stroke_width=3, stroke_fill="white")
 
 
-def render(placement, audio, background, media_dir, out, work, film=None):
+def render(placement, audio, background, media_dir, out, work, film=None, copies={}):
     work.mkdir(parents=True, exist_ok=True)
     f = lambda s: round(s * FPS)
     total = f(placement["end"])
@@ -64,10 +65,7 @@ def render(placement, audio, background, media_dir, out, work, film=None):
 
     def still(name):
         if name not in stills:
-            jpg = work / f"still{len(stills)}.jpg"
-            subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "2600", str(Path(media_dir) / name), "--out", str(jpg)],
-                           check=True, capture_output=True)
-            stills[name] = Image.open(jpg).convert("RGB")
+            stills[name] = photos.shrunk(copies.get(name, Path(media_dir) / name), 2600)
         return stills[name]
 
     progress.expect(total / FPS, unit=progress.CLOCK)

@@ -63,6 +63,7 @@ WORDS, ALIGN, CHAPTERS, MATERIALS, FACES, SCENES, PLACE, THEME, MOUTHS, XML, MP4
     "文字起こし", "音源との位置合わせ", "説明文の取得", "素材の説明", "顔の確認", "場面の分類", "素材と字幕の配置",
     "テーマ曲の映像", "口の動き", "タイムラインの書き出し", "確認用 .mp4 の書き出し")
 SPEC = "指定ファイルの下書き"
+COPIES = "変換した写真"
 
 
 def setting(name, optional=False):
@@ -94,23 +95,35 @@ def background(args):
     return path if path.is_file() else sys.exit(f"{path} does not exist")
 
 
-def files(folder, problems):
-    """Names of the photos and videos that can be used; others are reported."""
+def files(folder, out, problems):
+    """(names of the photos and videos that can be used, {name: copy to use in its place}); others are reported."""
     from videocut import spec, timeline
     if not folder.is_dir():
         problems.append(f"素材フォルダ {folder} がありません。素材なしで作ります")
-        return []
-    names, other = [], {}
+        return [], {}
+    names, copies, other = [], {}, {}
     for path in sorted(folder.iterdir()):
         if path.name.startswith(".") or path.name == spec.NAME or path.is_dir():
             continue
-        if reason := timeline.unusable(path):
+        reason = timeline.unusable(path)
+        if not reason:
+            try:
+                copies |= converted([path], out)
+            except OSError:
+                reason = "変換できない写真です"
+        if reason:
             other.setdefault(reason, []).append(path.name)
         else:
             names.append(path.name)
     for reason, some in other.items():
         problems.append(f"使わない素材 {len(some)}個: {reason}: {'、'.join(some[:5])}{' ほか' if len(some) > 5 else ''}")
-    return names
+    return names, copies
+
+
+def converted(paths, out):
+    """{name: PNG} of the photos that Final Cut Pro may not read; the originals stay as they are."""
+    from videocut import photos
+    return {p.name: photos.copy(p, out / COPIES) for p in paths if p.suffix.lower() in photos.PICTURE and photos.foreign(p)}
 
 
 def hear(args, problems):
@@ -218,13 +231,18 @@ def template(args):
     path, problems = args.out / spec.NAME, []
     if path.exists():
         sys.exit(f"{path} already exists")
-    names = files(args.media, problems)
+    names, copies = files(args.media, args.out, problems)
+    told = len(problems)
     for p in problems:
         log(f"要確認: {p}")
     if not names:
         sys.exit("No photos or videos to describe")
     with progress.step(MATERIALS):
-        items = materials.scan([args.media / n for n in names], args.out / "cache", args.model, log)
+        items = materials.scan([args.media / n for n in names], args.out / "cache", args.model, log, problems, copies)
+    for p in problems[told:]:
+        log(f"要確認: {p}")
+    if not items:
+        sys.exit("No photo or video could be described")
     with progress.step(SPEC):
         path.write_text(spec.template(items, args.episode + " 回"))
         materials.overview(items, args.out / "素材一覧.jpg")
@@ -241,7 +259,7 @@ def fresh(args):
 
 
 def make(args):
-    from videocut import materials, montage, place, spec, theme, timeline
+    from videocut import materials, montage, photos, place, spec, theme, timeline
     problems = []
 
     def doing(name, job, *rest):
@@ -252,7 +270,7 @@ def make(args):
     picture, claude = background(args), args.out / "cache" / "claude"
     if args.spec and not args.spec.exists():
         sys.exit(f"{args.spec} does not exist")
-    names = files(args.media, problems)
+    names, copies = files(args.media, args.out, problems)
     path = args.spec or args.media / spec.NAME
     wishes = spec.read(path.read_text() if path.exists() else "", spec.Files(names))
     fill = False if args.only_spec else True if args.fill else wishes["fill"] is not False
@@ -274,14 +292,14 @@ def make(args):
         problems.append("説明文に「01:34 章の名前」の形の行がないため、章の名前は入っていません")
     media, captions, opening, spare, items = [], [], [], [], []
     if fill:
-        items = doing(MATERIALS, materials.scan, [args.media / n for n in names], args.out / "cache", args.model, log)
+        items = doing(MATERIALS, materials.scan, [args.media / n for n in names], args.out / "cache", args.model, log, problems, copies)
         for i in items:
             i |= wishes["memo"].get(i["file"], {})
             i["usable"] = [[a, min(b, i["length"])] for a, b in i["usable"] if min(b, i["length"]) - a >= 1]
-        items = doing(FACES, materials.recheck, items, args.media, args.out / "cache", args.model)
+        items = doing(FACES, materials.recheck, items, args.media, args.out / "cache", args.model, problems)
         if faces := [i["file"] for i in items if i["faces"] == "others_large"]:
             problems.append(f"ほかの人の顔が大きく写るため、自動では使わない素材 {len(faces)}個: {'、'.join(faces)}")
-        items = doing(SCENES, materials.group, items, args.media, claude, args.model)
+        items = doing(SCENES, materials.group, items, args.media, claude, args.model, problems)
         media, captions, spare = doing(PLACE, place.suggest, speech, items, fixed, text, span, args.model, claude, problems)
         if slots:
             body = {}
@@ -301,7 +319,7 @@ def make(args):
         problems.append("時刻で指定した素材と重なったため、テーマ曲に指定した素材を短くしたか、外しました: " + "、".join(cut))
     media = place.around(place.around(shots, opening, 1), extra)
     captions = place.around(fixed["captions"], captions)
-    media, captions = place.finish(media, captions, lambda n: timeline.image_size(args.media / n), focus)
+    media, captions = place.finish(media, captions, lambda n: photos.size(copies.get(n, args.media / n)), focus)
     moving = None
     if not args.plan:
         moving, problem = film(args, args.take, speech.end, picture)
@@ -314,7 +332,7 @@ def make(args):
     for p in problems:
         log(f"要確認: {p}")
     if not args.plan:
-        render(args, placement, picture, moving)
+        render(args, placement, picture, moving, copies)
 
 
 def write_report(args, placement, items, fill):
@@ -356,16 +374,16 @@ def film(args, take, end, picture):
     return None, f"口の動きを付けられなかったため、背景は静止画です: {why}"
 
 
-def render(args, placement, picture, moving):
+def render(args, placement, picture, moving, copies):
     from videocut import preview, timeline
     audio = episode_mp3(args)
     xml, mp4 = args.out / f"{args.name}.fcpxml", args.out / f"{args.name}.mp4"
     with progress.step(XML):
-        xml.write_text(timeline.render(args.name, placement, audio, picture, args.media, moving))
+        xml.write_text(timeline.render(args.name, placement, audio, picture, args.media, moving, copies))
     print(xml)
     if not args.no_preview:
         with progress.step(MP4), tempfile.TemporaryDirectory() as work:
-            preview.render(placement, audio, picture, args.media, mp4, Path(work), moving)
+            preview.render(placement, audio, picture, args.media, mp4, Path(work), moving, copies)
         print(mp4)
 
 
@@ -377,7 +395,8 @@ def build(args):
     moving, problem = film(args, args.take or placement.get("take"), placement["end"], picture)
     if problem:
         log(f"要確認: {problem}")
-    render(args, placement, picture, moving)
+    copies = converted([args.media / m["file"] for m in placement["media"]], args.out)
+    render(args, placement, picture, moving, copies)
 
 
 def compare(args):

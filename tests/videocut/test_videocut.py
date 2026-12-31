@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 from importlib.machinery import SourceFileLoader
@@ -13,12 +14,15 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from PIL import Image
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS / "lib"))
 sys.dont_write_bytecode = True
 
-from videocut import compare, materials, montage, place, preview, spec, theme, timeline  # noqa: E402
+from videocut import compare, materials, montage, photos, place, preview, spec, theme, timeline  # noqa: E402
+from videocut import ask as materials_ask  # noqa: E402
+from videocut.names import fitted  # noqa: E402
 from videocut.speech import Speech, clock  # noqa: E402
 
 loader = SourceFileLoader("video_rough_cut", str(SCRIPTS / "video-rough-cut"))
@@ -267,7 +271,7 @@ def test_a_video_is_only_used_where_no_face_is_large(monkeypatch, tmp_path):
     for name in "ab":
         (tmp_path / name).write_text("")
     monkeypatch.setattr(materials, "ask", lambda *a: a[-1]({"items": [{"file": "a", "bad": [1.0]}, {"file": "b", "bad": [4.0]}]}))
-    a, b, c = materials.recheck(items, tmp_path, tmp_path, "m")
+    a, b, c = materials.recheck(items, tmp_path, tmp_path, "m", [])
     assert a["usable"] == [[5, 8]] and a["faces"] == "others_small"
     assert b["faces"] == "others_large" and c is items[2]
 
@@ -308,7 +312,7 @@ def test_everything_lies_on_the_frame_grid_and_formats_are_declared(monkeypatch,
     streams = {"a.mp4": stream(tags={"timecode": "01:00:00;00"}), "b.mov": stream(3840, 2160, "60/1"), "e.mp3": None}
     sound = {"codec_type": "audio", "channels": 2, "sample_rate": "48000"}
     monkeypatch.setattr(timeline, "probe", lambda p: ({"video": streams[Path(p).name], "audio": sound}, 60.0))
-    monkeypatch.setattr(timeline, "image_size", lambda p: (4000, 3000))
+    monkeypatch.setattr(timeline.photos, "size", lambda p: (4000, 3000))
     placement = {"end": 60.0, "chapters": [{"start": 0, "end": 30.013, "text": "<章>"}],
                  "captions": [{"start": 1.337, "end": 4, "text": "字幕"}],
                  "media": [{"start": 2.001, "end": 5.5, "file": "a.mp4", "src": 1.0},
@@ -325,7 +329,7 @@ def test_everything_lies_on_the_frame_grid_and_formats_are_declared(monkeypatch,
 def test_a_clip_never_runs_past_its_last_frame(monkeypatch, tmp_path):
     sound = {"codec_type": "audio", "channels": 2, "sample_rate": "48000"}
     monkeypatch.setattr(timeline, "probe", lambda p: ({"video": stream(nb_frames="299"), "audio": sound}, 60.0))
-    monkeypatch.setattr(timeline, "image_size", lambda p: (1600, 900))
+    monkeypatch.setattr(timeline.photos, "size", lambda p: (1600, 900))
     length = timeline.video_length("a.mp4")
     assert length == pytest.approx(299 * 1001 / 30000)
 
@@ -351,7 +355,7 @@ def test_a_video_without_stream_length_still_renders(monkeypatch, tmp_path):
     sound = {"codec_type": "audio", "channels": 2, "sample_rate": "48000"}
     bare = {k: v for k, v in stream().items() if k != "nb_frames"}
     monkeypatch.setattr(timeline, "probe", lambda p: ({"video": bare, "audio": sound}, 2.002))
-    monkeypatch.setattr(timeline, "image_size", lambda p: (1600, 900))
+    monkeypatch.setattr(timeline.photos, "size", lambda p: (1600, 900))
     placement = {"end": 2.0, "chapters": [], "captions": [],
                  "media": [{"start": 0, "end": 2, "file": "a.mp4", "src": 0}]}
     root = ET.fromstring(re.sub("<!DOCTYPE.*?>", "", timeline.render("N", placement, "e.mp3", "bg.png", tmp_path)))
@@ -363,7 +367,7 @@ def test_a_film_takes_the_place_of_the_still_background(monkeypatch, tmp_path):
     sound = {"codec_type": "audio", "channels": 2, "sample_rate": "48000"}
     monkeypatch.setattr(timeline, "probe", lambda p: (
         {"audio": sound} if Path(p).suffix == ".mp3" else {"video": stream(rate="60/1", nb_frames="3600")}, 60.0))
-    monkeypatch.setattr(timeline, "image_size", lambda p: (1280, 720))
+    monkeypatch.setattr(timeline.photos, "size", lambda p: (1280, 720))
     placement = {"end": 60.0, "chapters": [], "captions": [], "media": []}
     text = timeline.render("N", placement, "e.mp3", "bg.png", tmp_path, "film.mp4")
     root = ET.fromstring(re.sub("<!DOCTYPE.*?>", "", text))
@@ -449,3 +453,282 @@ def test_short_captions_can_be_compared():
     got = compare.compare(one, one)["captions"]
     assert len(got["both"]) == 1 and not got["mine"] and not got["theirs"]
     assert not compare.compare(one, one | {"captions": [{"text": "茶", "start": 1, "end": 3}]})["captions"]["both"]
+
+
+# Photos of any kind
+
+on_a_mac = pytest.mark.skipif(not (shutil.which("sips") and shutil.which("ffmpeg")), reason="needs sips and ffmpeg")
+TURNS = {1: None, 3: Image.ROTATE_180, 6: Image.ROTATE_90, 8: Image.ROTATE_270}  # from what is seen to what is stored
+NFD = unicodedata.normalize("NFD", "ダウンタイム.jpg")
+
+
+def shot(path, orientation=1, size=(300, 400)):
+    """A photo that is seen as red above blue."""
+    image = Image.new("RGB", size, "blue")
+    image.paste("red", (0, 0, size[0], size[1] // 2))
+    if TURNS[orientation]:
+        image = image.transpose(TURNS[orientation])
+    exif = Image.Exif()
+    exif[photos.ORIENTATION] = orientation
+    if path.suffix == ".heic":
+        image.save(path.with_suffix(".tmp.jpg"), exif=exif)
+        subprocess.run(["sips", "-s", "format", "heic", path.with_suffix(".tmp.jpg"), "--out", path], check=True, capture_output=True)
+        path.with_suffix(".tmp.jpg").unlink()
+    else:
+        image.save(path, exif=exif)
+    return path
+
+
+def upright(image):
+    r, g, b = (image.convert("RGB").getpixel((image.width // 2, image.height * k // 8)) for k in (1, 7, 7))
+    return r[0] > 200 > 60 > r[2] and b[2] > 200 > 60 > b[0]
+
+
+def answering(answer, monkeypatch, *modules):
+    """Claude, who answers with composed names. `answer` makes the answer from the schema's own name and the prompt."""
+    asked = []
+
+    def ask(prompt, schema, model, cache_dir, pictures=(), read=lambda a: a):
+        asked.append((prompt, [caption for caption, _ in pictures]))
+        return read(answer(schema, prompt, [caption for caption, _ in pictures]))
+    for module in modules:
+        monkeypatch.setattr(module, "ask", ask)
+    return asked
+
+
+def described(name, faces="none"):
+    return {"file": name, "what": "絵", "usable": [], "faces": faces, "focus": "center", "mood": ""}
+
+
+@on_a_mac
+def test_names_with_separate_voiced_marks_are_matched(monkeypatch, tmp_path):
+    shot(tmp_path / NFD)
+    name, composed = next(p.name for p in tmp_path.iterdir()), unicodedata.normalize("NFC", NFD)
+    assert name == NFD != composed
+
+    def answer(schema, prompt, captions):
+        assert NFD not in prompt and NFD not in captions
+        if schema is materials.SCHEMA:
+            return {"items": [described(composed)]}
+        if schema is materials.GROUP_SCHEMA:
+            return {"items": [{"file": composed, "place": "駅", "kind": "street"}]}
+        if schema is materials.RECHECK_SCHEMA:
+            return {"items": [{"file": composed, "bad": []}]}
+        if schema is place.MEDIA_SCHEMA:
+            return {"media": [{"file": composed, "src": 0, "line": 1, "quote": "駅から", "seconds": 5, "why": "", "confidence": "high"}]}
+        if schema is montage.SCHEMA:
+            return {"shots": [{"slot": 1, "file": composed, "src": 0, "why": "asked"}], "others": []}
+        return {"captions": []}
+    answering(answer, monkeypatch, materials, place, montage)
+    problems = []
+    items = materials.scan([tmp_path / NFD], tmp_path / "cache", "m", print, problems)
+    items = materials.group(items, tmp_path, tmp_path / "cache", "m", problems)
+    assert [(i["file"], i["place"]) for i in items] == [(NFD, "駅")]
+    media, _, _ = place.suggest(said("最初の話", "駅から近い"), items, {"media": [], "captions": [], "theme": []}, "", None, "m",
+                                None, problems)
+    opening = montage.suggest(SLOTS[:1], [], items, {}, "", "m", None, problems)
+    assert [m["file"] for m in media] == [NFD] and [(o["file"], o["why"]) for o in opening] == [(NFD, "asked")]
+    monkeypatch.setattr(materials, "_sheet", lambda path, times: Image.new("RGB", (4, 4)))
+    checked = materials.recheck([scene(NFD, "meal", faces="others_small")], tmp_path, tmp_path / "cache", "m", problems)
+    assert checked[0]["usable"] == [[0, 9]] and not problems
+    assert compare._stem(NFD) == compare._stem(composed)
+
+
+@on_a_mac
+@pytest.mark.parametrize("kind", ["heic", "jpg", "png", "webp", "avif"])
+@pytest.mark.parametrize("orientation", TURNS)
+def test_photos_are_seen_upright(tmp_path, kind, orientation):
+    path = shot(tmp_path / f"a.{kind}", orientation)
+    assert photos.size(path) == (300, 400)
+    assert upright(photos.shrunk(path, 200)) and photos.shrunk(path, 200).size == (150, 200)
+    if kind in ("heic", "jpg", "png"):
+        assert upright(materials._picture(path))
+    copy = photos.copy(path, tmp_path / "copies")
+    assert photos.size(copy) == (300, 400) and photos.orientation(copy) == 1 and upright(Image.open(copy))
+
+
+@on_a_mac
+def test_an_upright_photo_is_shown_to_claude_as_before(tmp_path):
+    path = shot(tmp_path / "a.heic", size=(1600, 1200))
+    subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "1000", path, "--out", tmp_path / "b.jpg"], check=True, capture_output=True)
+    assert materials._jpeg(materials._picture(path)) == materials._jpeg(Image.open(tmp_path / "b.jpg"))
+    assert photos.size(path) == (1600, 1200) and place.frame_photo(photos.size(path), "center") == {"scale": 1.35}
+
+
+@on_a_mac
+def test_timeline_and_preview_agree_on_photos_of_any_kind(tmp_path):
+    folder, out = tmp_path / "media", tmp_path / "out"
+    folder.mkdir()
+    names = ["a.heic", "b.jpg", "c.webp", "d.avif"]
+    for name in names:
+        shot(folder / name, 6)
+    before = {p.name: p.stat().st_mtime_ns for p in folder.iterdir()}
+    problems = []
+    found, copies = cli.files(folder, out, problems)
+    assert found == names and set(copies) == {"c.webp", "d.avif"} and not problems
+    media = [{"start": k, "end": k + 1, "file": n} for k, n in enumerate(names)]
+    place.finish(media, [], lambda n: photos.size(copies.get(n, folder / n)), {})
+    assert {m["scale"] for m in media} == {1}  # all of a tall photo is shown
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=4", tmp_path / "a.wav"], check=True)
+    Image.new("RGB", (1280, 720), "white").save(tmp_path / "bg.png")
+    placement = {"end": 4.0, "chapters": [], "captions": [], "media": media}
+    text = timeline.render("N", placement, tmp_path / "a.wav", tmp_path / "bg.png", folder, copies=copies)
+    root = ET.fromstring(re.sub("<!DOCTYPE.*?>", "", text))
+    formats = {f.get("id"): (f.get("width"), f.get("height")) for f in root.iter("format")}
+    assets = {a.get("name"): a for a in root.iter("asset")}
+    assert all(formats[assets[n].get("format")] == ("300", "400") for n in "abcd")
+    linked = {n: assets[n][0].get("src").rsplit(".", 1)[1] for n in "abcd"}
+    assert linked == {"a": "heic", "b": "jpg", "c": "png", "d": "png"}
+    preview.render(placement, tmp_path / "a.wav", tmp_path / "bg.png", folder, tmp_path / "o.mp4", tmp_path / "work", copies=copies)
+    for k in range(4):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(k + 0.5), "-i", tmp_path / "o.mp4", "-frames:v", "1",
+                        tmp_path / "f.png"], check=True)
+        frame = Image.open(tmp_path / "f.png").convert("RGB")
+        assert upright(frame) and min(frame.getpixel((300, 360))) > 240  # beside it
+    assert {p.name: p.stat().st_mtime_ns for p in folder.iterdir()} == before
+    assert cli.files(folder, out, problems)[1] == copies  # not made again
+
+
+@on_a_mac
+def test_odd_photos_from_the_web(tmp_path):
+    folder = tmp_path / "media"
+    folder.mkdir()
+    Image.new("RGB", (30, 20), "red").save(folder / "really.jpg", "WEBP")
+    clear = Image.new("RGBA", (30, 20), (0, 0, 0, 0))
+    clear.save(folder / "clear.webp", lossless=True)
+    (folder / "page.jpg").write_text("<html>")
+    (folder / "page.webp").write_text("<html>")
+    problems = []
+    names, copies = cli.files(folder, tmp_path / "out", problems)
+    assert names == ["clear.webp", "really.jpg"] == sorted(copies)
+    assert Image.open(copies["clear.webp"]).getpixel((5, 5)) == (255, 255, 255)
+    assert len(problems) == 1 and "2個" in problems[0] and "page.jpg" in problems[0]
+
+
+@on_a_mac
+@pytest.mark.parametrize("sorts", [True, False])
+def test_photos_without_a_description_still_go_where_the_spec_puts_them(monkeypatch, tmp_path, sorts):
+    folder, out = tmp_path / "media", tmp_path / "out"
+    folder.mkdir()
+    (out / "cache").mkdir(parents=True)
+    names = [f"IMG_{n}.jpg" for n in range(8)]
+    for name in names:
+        shot(folder / name)
+    (folder / spec.NAME).write_text("[使いたい素材]\nIMG_0 @ 0:30\nIMG_1 @ テーマ曲\n")
+
+    def answer(schema, prompt, captions):
+        if schema is materials.SCHEMA:
+            if "IMG_0.jpg" in captions:  # the first group: only one of six is described
+                return {"items": [described("IMG_2.jpg")]}
+            return {"items": [described(c) for c in captions]}
+        if schema is materials.GROUP_SCHEMA and sorts:
+            return {"items": [{"file": n, "place": n, "kind": "street"} for n in names]}
+        raise RuntimeError("down")
+    answering(answer, monkeypatch, materials, place, montage)
+    monkeypatch.setattr(cli, "hear", lambda *_: (said("最初の話", "駅から近い"), [10.0, 16.0], None))
+    monkeypatch.setattr(cli, "description", lambda *_: "")
+    Image.new("RGB", (1280, 720)).save(tmp_path / "bg.png")
+    cli.make(SimpleNamespace(episode="1", name="N", out=out, media=folder, background=tmp_path / "bg.png", spec=None,
+                             only_spec=False, fill=False, plan=True, model="m", take=None, still_background=True, no_preview=True))
+    placement = cli.json.loads((out / "N.json").read_text())
+    by = {m["file"]: m["by"] for m in placement["media"]}
+    assert by["IMG_0.jpg"] == by["IMG_1.jpg"] == "spec"
+    assert set(by) <= {"IMG_0.jpg", "IMG_1.jpg", "IMG_2.jpg", "IMG_6.jpg", "IMG_7.jpg"}  # others are not used by themselves
+    report = (out / "N 確認.txt").read_text()
+    line = next(l for l in report.splitlines() if "説明を付けられなかった" in l)
+    assert "5個" in line and all(f"IMG_{n}.jpg" in line for n in (0, 1, 3, 4, 5))
+    assert ("場所と種類を分けられず" in report) != sorts
+
+
+def test_a_video_whose_faces_could_not_be_checked_is_not_used(monkeypatch, tmp_path):
+    (tmp_path / "a").write_text("")
+    monkeypatch.setattr(materials, "_sheet", lambda path, times: Image.new("RGB", (4, 4)))
+
+    def answer(*_):
+        raise RuntimeError("down")
+    answering(answer, monkeypatch, materials)
+    counted = []
+    monkeypatch.setattr(materials.progress, "advance", lambda by=1, cached=None: counted.append(cached))
+    problems = []
+    items = materials.recheck([scene("a", "meal", faces="others_small")], tmp_path, tmp_path, "m", problems)
+    assert len(problems) == 1 and "a" in problems[0]
+    assert counted == [False]  # a failure is not an answer from the cache
+    assert suggest(monkeypatch, items, SLOTS[:1])[0] == []
+
+
+def test_answers_of_every_attempt_are_kept_but_only_a_full_one_is_cached(monkeypatch, tmp_path):
+    batch = [{"file": n} for n in ("a.jpg", "b.jpg", "c.jpg")]
+
+    def told(*replies):
+        """What is known after Claude has described these files, one reply per attempt."""
+        left, failed = list(replies), {}
+
+        def run(command, **_):
+            answer = {"items": [described(n) | {"mood": str(len(left))} for n in left.pop(0)]}
+            return SimpleNamespace(returncode=0, stderr="", stdout=materials_ask.json.dumps({"type": "result", "structured_output": answer}))
+        monkeypatch.setattr(materials_ask.subprocess, "run", run)
+        found = materials._told(batch, lambda read: materials.ask("q", {}, "m", tmp_path, read=read), "description of", failed)
+        return {n: a["mood"] for n, a in found.items()}, failed, left
+    assert told(["a.jpg"], ["b.jpg"]) == ({"a.jpg": "1", "b.jpg": "0"}, {"c.jpg": "no description of c.jpg"}, [])
+    assert told(["a.jpg", "b.jpg"], ["b.jpg", "c.jpg"]) == ({"a.jpg": "1", "b.jpg": "0", "c.jpg": "0"}, {}, [])
+    assert not list(tmp_path.glob("*.json"))
+    assert told(["a.jpg", "b.jpg", "c.jpg"])[1:] == ({}, [])
+    assert len(list(tmp_path.glob("*.json"))) == 1
+
+
+@on_a_mac
+@pytest.mark.parametrize("letter", ["a", "あ", "😀"])
+def test_photos_with_the_longest_names_are_used(monkeypatch, tmp_path, letter):
+    folder, out = tmp_path / "media", tmp_path / "out"
+    folder.mkdir()
+    long = letter * (249 // (len(letter.encode("utf-16-le")) // 2))
+    names = sorted([f"{long}1.webp", f"{long}2.webp", f"{long}3.jpg"])
+    for name in names:
+        Image.new("RGB", (30, 20), "red").save(folder / name)
+    problems = []
+    found, copies = cli.files(folder, out, problems)
+    assert found == names and len(set(copies.values())) == 2 and not problems
+    answering(lambda schema, prompt, captions: {"items": [described(c) for c in captions]}, monkeypatch, materials)
+    items = materials.scan([folder / n for n in names], out / "cache", "m", print, problems, copies)
+    assert [i["file"] for i in items] == names and len({i["look"] for i in items}) == 3 and not problems
+
+
+def test_only_names_that_are_too_long_are_cut():
+    assert fitted("IMG_1", "-9.jpg") == "IMG_1-9.jpg"
+    one, other = fitted("a" * 260 + "1", ".jpg"), fitted("a" * 260 + "2", ".jpg")
+    assert one != other and max(len(one), len(other)) <= 250 and one.endswith(".jpg")
+
+
+def test_a_video_without_stills_for_the_face_check_does_not_stop_the_others(monkeypatch, tmp_path):
+    names = ["broken", "full", "good"]
+    for name in names:
+        (tmp_path / name).write_text("")
+
+    def sheet(path, times):
+        if path.name == "broken":
+            raise subprocess.CalledProcessError(1, "ffmpeg")
+        if path.name == "full":
+            raise OSError("no space left")
+        return Image.new("RGB", (4, 4))
+    monkeypatch.setattr(materials, "_sheet", sheet)
+    asked = answering(lambda schema, prompt, captions: {"items": [{"file": c, "bad": []} for c in captions]}, monkeypatch, materials)
+    counted = []
+    monkeypatch.setattr(materials.progress, "advance", lambda by=1, cached=None: counted.append(cached))
+
+    def checked(*some):
+        problems = []
+        items = materials.recheck([scene(n, "meal", faces="others_small") for n in some], tmp_path, tmp_path, "m", problems)
+        return {i["file"]: (i["faces"], i["usable"]) for i in items}, problems
+    found, problems = checked(*names)
+    assert found == {"broken": ("unknown", []), "full": ("unknown", []), "good": ("others_small", [[0, 9]])}
+    assert [captions for _, captions in asked] == [["good"]]
+    assert len(problems) == 1 and "2個: broken、full" in problems[0]
+    assert checked("broken")[0] == {"broken": ("unknown", [])}
+    assert len(asked) == 1 and counted == [False]  # nothing to ask, but the step is over
+
+
+def test_scenes_that_could_not_be_sorted_do_not_count_as_one_kind():
+    items = [scene("a", materials.UNKNOWN), scene("b", materials.UNKNOWN), scene("c", "street"), scene("d", "street")]
+    proposed = {"c": (None, 0, 0, ""), "a": (None, 1, 0, ""), "d": (None, 2, 0, "")}
+    shots = montage.arrange(SLOTS[:3], [], items, proposed, ())
+    assert {s[1]["file"] for s in shots} >= {"a", "b"}  # rather than the street twice
