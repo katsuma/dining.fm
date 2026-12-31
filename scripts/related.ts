@@ -24,19 +24,21 @@ const ROUND_UP_LINK_COUNT = 5;
 // of the words (0 to 1), and must be at least MIN_SIMILARITY.
 //
 // A plain embedding distance cannot tell related from unrelated: some
-// episodes are fairly near to everything, in part because their embedding
-// was made from prose and not from keywords. So closeness is how much
-// shorter the distance is than the mean distance of the two episodes to
-// their NEIGHBOUR_COUNT nearest ones. The words find episodes that share a
-// name or a subject the embedding misses. A pair far apart by embedding
-// (closeness under MIN_CLOSENESS) is left out whatever words it shares.
+// episodes are fairly near to everything. So closeness is how much shorter
+// the distance is than the mean distance of the two episodes to their
+// NEIGHBOUR_COUNT nearest ones. The words find episodes that share a name or
+// a subject the embedding misses. A pair far apart by embedding (closeness
+// under MIN_CLOSENESS) is left out whatever words it shares.
+//
+// All embeddings must be made from keywords, not from prose: embeddings of
+// prose are near to each other whatever they are about.
 //
 // The values were chosen by comparing the lists of all 204 episodes at the
 // end of 2026, for both wrong and missing ones. Review them if the embedding
 // model or its input changes.
 const NEIGHBOUR_COUNT = 50;
 const WORD_WEIGHT = 2;
-const MIN_SIMILARITY = 0.24;
+const MIN_SIMILARITY = 0.26;
 const MIN_CLOSENESS = -0.05;
 
 // A word in the title counts as if it were written this many times.

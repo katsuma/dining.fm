@@ -1,7 +1,7 @@
 {
   "format": 1,
   "kind": "sample",
-  "generatedAt": "2026-12-31T08:08:41.824Z",
+  "generatedAt": "2026-12-31T08:29:13.875Z",
   "episodes": [
     {
       "id": 204,
@@ -180,8 +180,7 @@
       "youtubeId": "OkyCG80vXi8",
       "relatedEpisodeIds": [
         196,
-        195,
-        198
+        195
       ]
     },
     {
@@ -323,8 +322,7 @@
       "relatedEpisodeIds": [
         174,
         190,
-        202,
-        168
+        202
       ]
     },
     {
@@ -392,9 +390,7 @@
       "spotifyId": "3ojIWJIy3q3hwLERwxNyq7",
       "applePodcastId": "1000752309396",
       "youtubeId": "3EXq8kLWWn8",
-      "relatedEpisodeIds": [
-        184
-      ]
+      "relatedEpisodeIds": []
     }
   ]
 }
