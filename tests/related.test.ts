@@ -155,6 +155,20 @@ describe("relatedEpisodeIds", () => {
     expect(related.get(20)).toContain(30);
   });
 
+  it("keeps the words right after a URL", () => {
+    const site = "https://example.com/";
+    const related = relatedEpisodeIds(
+      episodes(60, {
+        descriptions: {
+          10: `<a href="${site}">${site}</a><p>サロショ</p>`,
+          20: `<p>${site}サロショ</p>`,
+          30: "<p>サロショ</p>",
+        },
+      })
+    );
+    expect(related.get(30)).toEqual([10, 20]);
+  });
+
   it("ignores words that most episodes have", () => {
     const titles = Object.fromEntries(
       Array.from({ length: 60 }, (_, i) => [i + 1, "サロショ"])

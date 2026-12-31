@@ -86,11 +86,15 @@ function words(text: string): string[] {
 // The text of a description, without list items that link to other episodes:
 // their titles say what those episodes are about, not this one.
 function ownText(description: string): string {
-  return description
-    .replace(/<li\b[^>]*>.*?<\/li>/gis, (item) =>
-      mentionedEpisodeIds(item).length > 0 ? " " : item
-    )
-    .replace(/<[^>]+>|https?:\/\/\S+|&#?\w+;/g, " ");
+  return (
+    description
+      .replace(/<li\b[^>]*>.*?<\/li>/gis, (item) =>
+        mentionedEpisodeIds(item).length > 0 ? " " : item
+      )
+      .replace(/<[^>]+>/g, " ")
+      // Only ASCII, so that Japanese text right after a URL is kept.
+      .replace(/https?:\/\/[!-~]+|&#?\w+;/g, " ")
+  );
 }
 
 // Unit vectors of word weights (TF-IDF). Words of only one episode are left

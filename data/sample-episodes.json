@@ -1,7 +1,7 @@
 {
   "format": 1,
   "kind": "sample",
-  "generatedAt": "2026-12-31T08:03:27.055Z",
+  "generatedAt": "2026-12-31T08:08:41.824Z",
   "episodes": [
     {
       "id": 204,
@@ -42,8 +42,7 @@
       "applePodcastId": "1000809583941",
       "youtubeId": "L-IC_23WnHs",
       "relatedEpisodeIds": [
-        196,
-        185
+        196
       ]
     },
     {
@@ -104,8 +103,7 @@
       "applePodcastId": "1000802085150",
       "youtubeId": "LSZJpqrTvqk",
       "relatedEpisodeIds": [
-        185,
-        198
+        185
       ]
     },
     {
@@ -120,8 +118,7 @@
       "applePodcastId": "1000800823710",
       "youtubeId": "tEnPhwRvmgY",
       "relatedEpisodeIds": [
-        199,
-        185
+        199
       ]
     },
     {
@@ -167,8 +164,7 @@
       "applePodcastId": "1000794597036",
       "youtubeId": "OpFzlQH8iRM",
       "relatedEpisodeIds": [
-        194,
-        198
+        194
       ]
     },
     {
@@ -184,7 +180,8 @@
       "youtubeId": "OkyCG80vXi8",
       "relatedEpisodeIds": [
         196,
-        195
+        195,
+        198
       ]
     },
     {
@@ -324,9 +321,9 @@
       "applePodcastId": "1000775522402",
       "youtubeId": "PNs4UqGlhuw",
       "relatedEpisodeIds": [
-        202,
         174,
         190,
+        202,
         168
       ]
     },
