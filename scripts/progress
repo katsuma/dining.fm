@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Show how far autocut, rebuild-summary and video-rough-cut have come.
+
+    scripts/progress             # what is running, and the latest runs that ended
+    scripts/progress 203         # of one episode
+    scripts/progress --json      # the same for programs
+
+Reads what those scripts write to ~/.local/state/dining.fm/progress (PROGRESS_DIR to change it).
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+sys.dont_write_bytecode = True
+
+import progress  # noqa: E402
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("episode", nargs="?")
+    parser.add_argument("--json", action="store_true", help="everything that is known, as a JSON array")
+    parser.add_argument("--last", type=int, default=5, help="how many ended runs to show (default: %(default)s)")
+    args = parser.parse_args()
+    known = [s for s in progress.load() if args.episode in (None, s["episode"])]
+    active = [s for s in known if s["state"] in ("running", "silent")]
+    over = sorted((s for s in known if s not in active), key=progress.ended, reverse=True)
+    shown = active + over[:max(0, args.last)]
+    if args.json:
+        print(json.dumps(shown, ensure_ascii=False, indent=1))
+    else:
+        print("\n".join(map(progress.describe, shown)) or "実行の記録はありません")
+
+
+if __name__ == "__main__":
+    main()

@@ -9,6 +9,8 @@ import json
 
 import numpy as np
 
+import progress
+
 from . import audio
 
 RATE = 16000
@@ -20,8 +22,10 @@ CHUNK, MARGIN = 20.0, 2.0  # seconds; margins are decoded but thrown away
 def transcribe(track_paths, cache_file):
     """Return, per track, [[start, end, kana, confidence]] in raw seconds."""
     if audio.is_cached(cache_file, track_paths):
+        progress.cached()
         return json.loads(cache_file.read_text())
 
+    progress.expect(None, "準備")
     import torch
     from transformers import AutoFeatureExtractor, Wav2Vec2ForCTC
     from huggingface_hub import hf_hub_download
@@ -35,10 +39,12 @@ def transcribe(track_paths, cache_file):
     blank = model.config.pad_token_id
 
     tracks = []
-    for path in track_paths:
+    progress.expect(len(track_paths), unit=progress.SHARE)
+    for n, path in enumerate(track_paths):
         x = audio.load(path, RATE)
         tokens = []
         for at in np.arange(0, len(x) / RATE, CHUNK):
+            progress.at(n + at * RATE / len(x))
             lo = max(0, at - MARGIN)
             piece = x[int(lo * RATE): int((at + CHUNK + MARGIN) * RATE)]
             if len(piece) < RATE // 2:

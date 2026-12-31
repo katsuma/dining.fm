@@ -1,6 +1,7 @@
 """Compare a placement with a project exported from Final Cut Pro."""
 
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 
 NEAR = 3.0  # seconds two items may be apart and still be the same decision
@@ -44,7 +45,7 @@ def load(path):
 
 def _stem(name):
     """Final Cut names assets without their extension; a screenshot's own name holds dots."""
-    return re.sub(r"\.(heic|png|jpe?g|mp4|mov)$", "", name, flags=re.I)
+    return re.sub(r"\.(heic|png|jpe?g|webp|avif|mp4|mov)$", "", unicodedata.normalize("NFC", name), flags=re.I)
 
 
 def _letters(text):

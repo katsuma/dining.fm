@@ -5,6 +5,8 @@ import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
+import progress
+
 BATCH, CONTEXT = 160, 12
 TIMEOUT = 900  # seconds
 
@@ -82,7 +84,9 @@ def ask(prompt, schema, model, cache_dir, read=lambda answer: answer):
     if cache.exists():
         answer = json.loads(cache.read_text())
         try:
-            return read(answer)
+            result = read(answer)
+            progress.advance(cached=True)
+            return result
         except Exception:
             pass  # unusable: ask again
     try:
@@ -91,18 +95,19 @@ def ask(prompt, schema, model, cache_dir, read=lambda answer: answer):
              "--output-format", "json", "--json-schema", json.dumps(schema)],
             input=prompt, capture_output=True, text=True, timeout=TIMEOUT, cwd=cache_dir)
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f"claude -p gave no answer within {TIMEOUT}s") from None
+        raise progress.Failure(f"claude -p gave no answer within {TIMEOUT}s") from None
     if done.returncode:
-        raise RuntimeError(f"claude -p failed: {(done.stderr or done.stdout)[-500:]}")
+        raise progress.Failure("claude -p failed", (done.stderr or done.stdout)[-500:])
     try:
         reply = json.loads(done.stdout)
     except ValueError:
-        raise RuntimeError(f"claude -p did not answer in JSON: {done.stdout[-500:]}") from None
+        raise progress.Failure("claude -p did not answer in JSON", done.stdout[-500:]) from None
     answer = reply.get("structured_output")
     if reply.get("is_error") or answer is None:
-        raise RuntimeError(f"claude -p gave no usable answer: {str(reply.get('result'))[:500]}")
+        raise progress.Failure("claude -p gave no usable answer", str(reply.get("result"))[:500])
     result = read(answer)
     cache.write_text(json.dumps(answer, ensure_ascii=False))
+    progress.advance(cached=False)
     return result
 
 
@@ -119,5 +124,7 @@ def judge(units, cache_dir, model, style="tight"):
         prompt = PROMPT.format(first=first, last=last, lines="\n".join(map(line, shown)), **words)
         return [r for r in ask(prompt, _schema(style), model, cache_dir)["remove"] if first <= r["from"] <= r["to"] <= last]
 
+    batches = range(0, len(units), BATCH)
+    progress.expect(len(batches), unit="問")
     with ThreadPoolExecutor(4) as pool:
-        return [r for part in pool.map(one, range(0, len(units), BATCH)) for r in part]
+        return [r for part in pool.map(one, batches) for r in part]

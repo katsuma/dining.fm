@@ -9,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
+import progress
+
 from . import audio
 
 RATE = 5512          # enough for the 200-1200 Hz band used for matching
@@ -86,22 +88,30 @@ def recover(mix_path, track_paths, cache_file=None):
         if audio.is_cached(cache_file, (mix_path, *track_paths)):
             kept = json.loads(cache_file.read_text())
             if "starts" in kept:  # older files lack it
+                progress.cached()
                 return kept
 
+    progress.expect(None, "音声の読み込み")
     a, b = map(_bandpass, audio.same_length([audio.load(p, RATE) for p in track_paths]))
     mix = _bandpass(audio.load(mix_path, RATE))
     raws = (a, b)
     energies = [np.concatenate([[0], np.cumsum(x ** 2)]) for x in raws]
 
-    def scan(width, step, bounds):
+    def scan(what, width, step, bounds):
         starts = range(0, len(mix) - int(width * RATE), int(step * RATE))
+        progress.expect(len(starts), what, progress.SHARE)
+
+        def search(s):
+            found = _search(mix, raws, energies, s, int(width * RATE), *bounds(s))
+            progress.advance()
+            return found
         with ThreadPoolExecutor(6) as pool:
-            res = list(pool.map(lambda s: _search(mix, raws, energies, s, int(width * RATE), *bounds(s)), starts))
+            res = list(pool.map(search, starts))
         return np.array(starts), np.array([r[0] for r in res]), np.array([r[1] for r in res])
 
     # Coarse offsets, then a dense search around them.
     slack = max(0, len(a) - len(mix)) + 60 * RATE
-    st, off, sc = scan(WIDTH, STEP, lambda s: (s - 60 * RATE, s + slack))
+    st, off, sc = scan("粗い照合", WIDTH, STEP, lambda s: (s - 60 * RATE, s + slack))
     good = sc > 0.55
     if not good.any():
         raise RuntimeError("the published episode does not match the raw tracks anywhere")
@@ -110,8 +120,9 @@ def recover(mix_path, track_paths, cache_file=None):
     keep = np.abs(off - med) < 60 * RATE
     st, off = st[keep], off[keep]
     guess = lambda s: np.interp(s, st, off)
-    st2, off2, sc2 = scan(0.6, 0.2, lambda s: (s + guess(s) - 8 * RATE, s + guess(s) + 8 * RATE))
+    st2, off2, sc2 = scan("細かい照合", 0.6, 0.2, lambda s: (s + guess(s) - 8 * RATE, s + guess(s) + 8 * RATE))
 
+    progress.expect(None, "切れ目の判定")
     # Offsets seen near each other in time become Viterbi states.
     hops = len(mix) // HOP_SAMPLES
     sec = st2 / RATE

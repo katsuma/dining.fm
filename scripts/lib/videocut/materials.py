@@ -8,9 +8,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+import progress
+
+from . import photos
 from .ask import ask
+from .names import fitted, plain, real
 from .timeline import VIDEO, video_length
 
 FONT = "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc"
@@ -55,6 +59,7 @@ KINDS = {
     "screen": "スクリーンショット、地図、記事や図版",
     "other": "上のどれでもないもの",
 }
+UNKNOWN = "不明"  # kind of what Claude could not sort
 
 GROUP = """\
 ポッドキャストの動画に重ねる素材の一覧です。似た場面を続けて見せないために、素材を場所と種類で分けます。ファイルごとに次を答えてください。
@@ -121,15 +126,10 @@ def _sheet(path, times):
 
 
 def _picture(path):
-    """A small copy, through sips because Pillow cannot read HEIC."""
+    """A small upright copy, through sips because Pillow cannot read HEIC."""
     if path.suffix.lower() == ".heic":
-        import tempfile
-        with tempfile.TemporaryDirectory() as work:
-            out = Path(work) / "a.jpg"
-            subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "1000", str(path), "--out", str(out)],
-                           check=True, capture_output=True)
-            return Image.open(out).convert("RGB")
-    image = Image.open(path).convert("RGB")
+        return photos.shrunk(path, 1000)
+    image = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
     image.thumbnail((1000, 1000))
     return image
 
@@ -139,16 +139,45 @@ def _kept(cache_dir, path, name, make):
     looks = cache_dir / "stills"
     looks.mkdir(parents=True, exist_ok=True)
     stat = path.stat()
-    kept = looks / f"{path.stem}-{stat.st_size}-{int(stat.st_mtime)}{name}.jpg"
+    kept = looks / fitted(path.stem, f"-{stat.st_size}-{int(stat.st_mtime)}{name}.jpg")
     if not kept.exists():
         kept.write_bytes(_jpeg(make()))
     return kept
 
 
-def recheck(items, folder, cache_dir, model):
+def _told(batch, question, what, failed):
+    """{file: answer} of a question about these items; `question(read)` asks it.
+
+    Of a question that fails for good, the files that any attempt answered are kept and the others go
+    to `failed`. Each answer has to be complete by itself to be cached.
+    """
+    names, told = [i["file"] for i in batch], {}
+
+    def read(answer):
+        now = {a["file"]: a for a in real(answer["items"], names)}
+        told.update(now)
+        if len(now) < len(names):
+            raise RuntimeError(f"no {what} {', '.join(n for n in names if n not in told)}")
+        return now
+    try:
+        return question(read)
+    except RuntimeError as error:
+        progress.advance(cached=False)
+        failed.update({n: str(error) for n in names if n not in told})
+        return told
+
+
+def _report(problems, failed, what):
+    if failed:
+        reasons = " / ".join(dict.fromkeys(failed.values()))
+        problems.append(f"{what} {len(failed)}個: {'、'.join(failed)}。もう一度実行すると、ここだけやり直します({reasons})")
+
+
+def recheck(items, folder, cache_dir, model, problems):
     """Look closely at the usable parts of videos in which other people appear.
 
-    Parts without a large face can be used; a video without any becomes `others_large`.
+    Parts without a large face can be used; a video without any becomes `others_large`,
+    and one that could not be checked `unknown`, without any usable part.
     """
     doubtful = [i for i in items if i["video"] and i["faces"].startswith("others") and i["usable"]]
     if not doubtful:
@@ -159,27 +188,39 @@ def recheck(items, folder, cache_dir, model):
         return [[round(a + (k + 0.5) * (b - a) / n, 1) for k in range(n)]
                 for a, b in i["usable"] for n in [max(2, int((b - a) / step))]]
 
+    failed = {}
+
     def look(batch):
-        def read(answer):
-            got = {a["file"]: a["bad"] for a in answer["items"]}
-            if missing := [i["file"] for i in batch if i["file"] not in got]:
-                raise RuntimeError(f"no answer about {', '.join(missing)}")
-            return got
-        return ask(RECHECK, RECHECK_SCHEMA, model, cache_dir / "claude",
-                   [(i["file"], closeup(i).read_bytes()) for i in batch], read)
+        ready, pictures = [], []
+        for i in batch:
+            try:
+                pictures.append((plain(i["file"]), closeup(i).read_bytes()))
+                ready.append(i)
+            except (OSError, subprocess.CalledProcessError) as error:
+                failed[i["file"]] = str(error)
+        if not ready:
+            progress.advance(cached=False)
+            return {}
+        return _told(ready, lambda read: ask(RECHECK, RECHECK_SCHEMA, model, cache_dir / "claude", pictures, read),
+                     "answer about", failed)
 
     def closeup(i):
         path, seconds = folder / i["file"], sum(times(i), [])
         name = "-close-" + hashlib.sha256(repr(seconds).encode()).hexdigest()[:8]
         return _kept(cache_dir, path, name, lambda: _sheet(path, seconds))
 
+    batches = [doubtful[n:n + BATCH] for n in range(0, len(doubtful), BATCH)]
+    progress.expect(len(batches), unit="問")
     with ThreadPoolExecutor(2) as pool:
-        bad = {k: v for part in pool.map(look, [doubtful[n:n + BATCH] for n in range(0, len(doubtful), BATCH)])
+        bad = {k: v["bad"] for part in pool.map(look, batches)
                for k, v in part.items()}
+    _report(problems, failed, "ほかの人の顔を確かめられなかったため、自動では使わない動画")
 
     def judged(i):
         if i not in doubtful:
             return i
+        if i["file"] in failed:
+            return i | {"usable": [], "faces": "unknown"}
         clear = [span for span in i["usable"]
                  if not any(span[0] - 0.1 <= t <= span[1] + 0.1 for t in bad[i["file"]])]
         return i | {"usable": clear, "faces": "others_small" if clear else "others_large"}
@@ -200,53 +241,67 @@ def _taken(path):
     return "{}-{}-{} {}".format(*found.groups()) if found else ""
 
 
-def group(items, folder, cache_dir, model):
+def group(items, folder, cache_dir, model, problems):
     """Add `place` and `kind` to every item, so that like scenes can be kept apart."""
     if not items:
         return items
     with ThreadPoolExecutor(4) as pool:
         times = list(pool.map(lambda i: _taken(folder / i["file"]), items))
-    listing = "\n".join(f'{i["file"]} | {t or "不明"} | {i["what"]}(faces={i["faces"]})' for i, t in zip(items, times))
+    listing = "\n".join(f'{plain(i["file"])} | {t or "不明"} | {i["what"]}(faces={i["faces"]})' for i, t in zip(items, times))
 
-    def read(answer):
-        got = {a["file"]: a for a in answer["items"]}
-        if missing := [i["file"] for i in items if i["file"] not in got]:
-            raise RuntimeError(f"no place of {', '.join(missing)}")
-        return got
-    kinds = "\n".join(f"  {k}: {v}" for k, v in KINDS.items())
-    told = ask(GROUP.format(kinds=kinds, listing=listing), GROUP_SCHEMA, model, cache_dir, read=read)
-    return [i | {"place": told[i["file"]]["place"].strip(), "kind": told[i["file"]]["kind"]} for i in items]
+    kinds, failed = "\n".join(f"  {k}: {v}" for k, v in KINDS.items()), {}
+    told = _told(items, lambda read: ask(GROUP.format(kinds=kinds, listing=listing), GROUP_SCHEMA, model, cache_dir, read=read),
+                 "place of", failed)
+    _report(problems, failed, "場所と種類を分けられず、似た場面が続くかもしれない素材")
+
+    def sorted_out(i):
+        a = told.get(i["file"]) or {"place": plain(i["file"]), "kind": "hosts" if i["faces"] == "hosts" else UNKNOWN}
+        return i | {"place": a["place"].strip(), "kind": a["kind"]}
+    return [sorted_out(i) for i in items]
 
 
-def scan(paths, cache_dir, model, log):
-    """[{file, video, length, what, usable, faces, mood, focus}], one per path."""
+def scan(paths, cache_dir, model, log, problems, copies={}):
+    """[{file, video, length, what, usable, faces, mood, focus, look}], one per path that could be described.
+
+    `copies` maps names of photos to the files to look at in their place.
+    """
+    failed = {}
+
     def look(path):
         video = path.suffix.lower() in VIDEO
         length = video_length(path) if video else 0
-        kept = _kept(cache_dir, path, "", lambda: _sheet(path, _evenly(length)) if video else _picture(path))
+        seen = copies.get(path.name, path)
+        # Stills from before photos were turned are not used again.
+        turned = "" if video or photos.orientation(seen) == 1 else "-upright"
+        kept = _kept(cache_dir, seen, turned, lambda: _sheet(path, _evenly(length)) if video else _picture(seen))
         return {"file": path.name, "video": video, "length": length, "look": kept}
 
-    items = [look(p) for p in paths]  # one video at a time
+    progress.expect(len(paths), "読み込み", "件")
+    items = []
+    for path in paths:  # one video at a time
+        try:
+            items.append(look(path))
+        except (OSError, subprocess.CalledProcessError) as error:
+            failed[path.name] = str(error)
+        progress.advance()
     log(f"{len(items)} photos and videos")
 
     def describe(batch):
-        listing = "\n".join(f'{i["file"]}: ' + (f'動画 {i["length"]:.1f}秒' if i["video"] else "写真") for i in batch)
+        listing = "\n".join(f'{plain(i["file"])}: ' + (f'動画 {i["length"]:.1f}秒' if i["video"] else "写真") for i in batch)
+        pictures = [(plain(i["file"]), i["look"].read_bytes()) for i in batch]
+        return _told(batch, lambda read: ask(PROMPT.format(listing=listing), SCHEMA, model, cache_dir / "claude", pictures, read),
+                     "description of", failed)
 
-        def read(answer):
-            got = {a["file"]: a for a in answer["items"]}
-            missing = [i["file"] for i in batch if i["file"] not in got]
-            if missing:
-                raise RuntimeError(f"no description of {', '.join(missing)}")
-            return got
-        return ask(PROMPT.format(listing=listing), SCHEMA, model, cache_dir / "claude",
-                   [(i["file"], i["look"].read_bytes()) for i in batch], read)
-
+    batches = [items[i:i + BATCH] for i in range(0, len(items), BATCH)]
+    progress.expect(len(batches), "問い合わせ", "問")
     with ThreadPoolExecutor(4) as pool:
-        told = {k: v for part in pool.map(describe, [items[i:i + BATCH] for i in range(0, len(items), BATCH)])
+        told = {k: v for part in pool.map(describe, batches)
                 for k, v in part.items()}
+    _report(problems, failed, "説明を付けられなかったため、指定した場所にだけ使う素材")
     out = []
     for i in items:
-        d = told[i["file"]]
+        if not (d := told.get(i["file"])):
+            continue
         usable = [[max(0, u[0]), min(i["length"], u[1])] for u in d["usable"] if len(u) == 2] if i["video"] else []
         out.append({"file": i["file"], "video": i["video"], "length": i["length"], "what": d["what"].strip(),
                     "usable": [u for u in usable if u[1] - u[0] >= 1], "faces": d["faces"], "mood": d["mood"], "focus": d["focus"],
@@ -269,5 +324,5 @@ def overview(items, out):
         image.thumbnail((w - 8, 180))
         at = (n % cols * w + 4, n // cols * h + 4)
         sheet.paste(image, at)
-        ImageDraw.Draw(sheet).text((at[0], at[1] + 184), Path(i["file"]).stem, "black", font)
+        ImageDraw.Draw(sheet).text((at[0], at[1] + 184), plain(Path(i["file"]).stem), "black", font)
     sheet.save(out, quality=85)

@@ -7,7 +7,10 @@ time comes from the transcript, not from the answer.
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
+import progress
+
 from .ask import ask
+from .names import plain as nfc, real
 from .spec import is_video
 from .speech import clock, plain
 
@@ -95,7 +98,7 @@ def describe(items):
     for i in items:
         usable = [[round(t, 1) for t in u] for u in i["usable"]]
         kind = f"動画{i['length']:.1f}秒 usable={usable}" if i["video"] else "写真"
-        out.append(f"{i['file']} | {kind} | faces={i['faces']} | place={i['place']} | {i['what']} | {i['mood']}")
+        out.append(f"{nfc(i['file'])} | {kind} | faces={i['faces']} | place={i['place']} | {i['what']} | {i['mood']}")
     return "\n".join(out)
 
 
@@ -134,7 +137,7 @@ def suggest(speech, items, fixed, description, span, model, cache_dir, problems)
     show = lambda some: "\n".join(f"{n} [{clock(l['start'])}] {l['text']}" for n, l in some)
 
     def listed(kind, start=0.0, end=float("inf")):
-        return "\n".join(f'{clock(f["start"])}-{clock(f["end"])} {f.get("file", "")} {f["text"]}'
+        return "\n".join(f'{clock(f["start"])}-{clock(f["end"])} {nfc(f.get("file", ""))} {f["text"]}'
                          for f in fixed[kind] if start <= f["start"] < end) or "なし"
 
     def attempt(what, name, prompt, schema):
@@ -142,6 +145,7 @@ def suggest(speech, items, fixed, description, span, model, cache_dir, problems)
             return ask(prompt, schema, model, cache_dir)[name]
         except RuntimeError as error:
             problems.append(f"{what}を自動で補えませんでした。もう一度実行すると、ここだけやり直します({error})")
+            progress.advance(cached=False)
             return []
 
     def media():
@@ -156,9 +160,11 @@ def suggest(speech, items, fixed, description, span, model, cache_dir, problems)
             description=description, fixed=listed("captions", start, end), before=show(before) or "なし", lines=show(part)),
             CAPTION_SCHEMA)
 
+    parts = _parts(lines)
+    progress.expect(len(parts) + bool(free), unit="問")
     with ThreadPoolExecutor(4) as pool:
         job = pool.submit(media)
-        texts = [a for part in pool.map(captions, _parts(lines)) for a in part]
+        texts = [a for part in pool.map(captions, parts) for a in part]
         pictures = job.result()
     numbers, spare = {n for n, _ in lines}, []
 
@@ -168,9 +174,9 @@ def suggest(speech, items, fixed, description, span, model, cache_dir, problems)
         return hits[0] if hits else (line["start"], line["end"])
 
     shown, written = [], []
-    for a in pictures:
-        item = free.get(a["file"])
-        if a["line"] not in numbers or not item:
+    for a in real(pictures, free):
+        item = free[a["file"]]
+        if a["line"] not in numbers:
             continue
         start = when(a)[0]
         seconds = min(8.0, max(3.0, a["seconds"]))

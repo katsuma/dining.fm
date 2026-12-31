@@ -156,6 +156,38 @@ Requires an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/), ffmpeg and the 
 
 Tests: `uv run --python 3.12 --with pytest --with numpy pytest tests/autocut`
 
+## Watching a long run
+
+`scripts/autocut`, the local method of `scripts/rebuild-summary`, and `scripts/video-rough-cut` take minutes. They tell on stderr which step they are at:
+
+```
+[1/7] 音量の測定: 6.6秒
+[2/7] 文字起こし 38% (16:01/41:43) 4分01秒経過
+```
+
+On a terminal the last line is updated in place; in a log a line is added once a minute at most. A percentage appears only where it is measured: seconds of audio transcribed, questions answered, seconds of video written. Other parts show the time that has passed, and the time left is never guessed. Steps that found their result in a cache say `キャッシュを使用`; a step that turns out not to be needed is skipped.
+
+The same is written to a file per run, so it can be seen from anywhere else on the Mac:
+
+```sh
+scripts/progress         # what is running, and the last five runs that ended
+scripts/progress 203     # of one episode
+scripts/progress --json  # the same for programs
+```
+
+| `state` | |
+|---|---|
+| `running` 実行中 | |
+| `silent` 応答なし | the process is there but has not updated its file for a minute; it does so every five seconds |
+| `done` 完了 | |
+| `failed` 失敗 | `reason` tells why |
+| `interrupted` 中断 | Ctrl-C, `kill`, or the terminal was closed |
+| `stopped` 停止 | the process is gone without having said so (`kill -9`, a crash, a restart), or has been silent for ten minutes |
+
+The files are in `~/.local/state/dining.fm/progress` (`PROGRESS_DIR` in the environment, not in `.env`, changes that) and are deleted after 30 days. They contain no conversation text and no settings, so the reason of a failure may only name the kind of error; the terminal shows all of it. Read them through `scripts/progress`: `silent` and `stopped` are worked out when reading.
+
+To report from a new step, see `scripts/lib/progress.py`. Tests: `uv run --python 3.12 --with pytest --with numpy --with pillow pytest tests/progress` (also needs Ruby).
+
 ## Rebuilding a summary
 
 `scripts/rebuild-summary <episode>` writes the summary, topics, `embedding_text` and transcript of an episode to `OUT_DIR`, and updates the summary in the database unless `--dry-run` is given. There are two methods, and the script prints which one it uses and why:
@@ -236,10 +268,15 @@ IMG_0002 @ 駅から / 2回目          the second time they are said
 
 What is written there always wins. Whatever cannot be placed as written (an unknown file, words that are not said or are said several times, overlaps) is listed in `確認.txt`.
 
+### Photos
+
+Photos can go in as they come from a phone or a browser, whatever their names. They are shown upright, following the orientation noted in the file. WebP and AVIF, also when they are called `.jpg`, are converted to PNG in `変換した写真/` next to the results, since Final Cut Pro may not read them; transparent parts become white. Keep that folder: the `.fcpxml` links to it. The photos themselves are never changed.
+
 ### How the rest is filled in
 
 - The transcript is aligned to the published mp3 as for the summary, so words have their time in the episode.
 - Claude describes the photos and videos from shrunken stills, and decides from text which of them belongs to which words and which captions to show. No audio and no original photo or video leaves the Mac. Answers are cached, so the same input gives the same result.
+- What Claude gives no description of is listed in `確認.txt` and only shown where the spec puts it.
 - Shots over the opening theme change on its beats. Each place and each kind of scene (street, shop front, meal, ...) appears once if there is enough material; if one has to come back, another kind goes in between.
 - Parts of videos where the face of anyone but the hosts is large are not used, as far as Claude can tell from two stills per second. Check before publishing.
 
@@ -260,7 +297,7 @@ The values that fit one illustration only are in `scripts/lib/talking/mouths.jso
 
 ### What it needs
 
-It keeps going, with a warning, if there is no theme, no steady beat, no spec, no description or hardly any material. It needs the raw tracks of the episode, so episodes without a Logic Pro project are not supported. Photos must be HEIC, JPEG or PNG and videos MP4 or MOV; others are listed and left out. Only 1080p videos at 29.97 frames per second have been tried in Final Cut Pro.
+It keeps going, with a warning, if there is no theme, no steady beat, no spec, no description or hardly any material. It needs the raw tracks of the episode, so episodes without a Logic Pro project are not supported. Photos must be HEIC, JPEG, PNG, WebP or AVIF and videos MP4 or MOV; others, and files that cannot be read, are listed and left out. Only 1080p videos at 29.97 frames per second have been tried in Final Cut Pro.
 
 The requirements are those of `scripts/autocut`. Results contain conversation text and local paths, so keep `VIDEO_OUT_DIR` outside this repository.
 

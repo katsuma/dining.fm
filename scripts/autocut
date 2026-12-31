@@ -37,12 +37,14 @@ sys.dont_write_bytecode = True
 
 from dotenv import load_dotenv  # noqa: E402
 
+import progress  # noqa: E402
 from autocut import audio, evaluate, fcpxml, judge, kana, opening, plan, transcript, truth, units  # noqa: E402
 from autocut.tracks import SPEAKERS, find_tracks  # noqa: E402
 
 
-def log(message):
-    print(message, file=sys.stderr, flush=True)
+log = progress.log
+LEVELS, WORDS, KANA, OPENING, CUTS, WRITE, COMPARE = (
+    "音量の測定", "文字起こし", "かなの認識", "トークの始まりを探す", "削るところを選ぶ", "書き出し", "配信版との比較")
 
 
 def fresh(folder, stem):
@@ -80,7 +82,12 @@ def main():
     parser.add_argument("--model", default="opus", help="Claude model (default: %(default)s)")
     parser.add_argument("--evaluate", action="store_true", help="compare with the published mp3")
     args = parser.parse_args()
+    steps = [LEVELS] + ([] if args.pauses_only else [WORDS, KANA, OPENING, CUTS]) + [WRITE] + [COMPARE] * args.evaluate
+    with progress.run("autocut", args.episode, steps):
+        cut(args)
 
+
+def cut(args):
     load_dotenv(ROOT.parent / ".env")
     missing = [k for k in ("MP3_DIR", "AUTOCUT_DIR") if not os.environ.get(k)]
     if missing:
@@ -97,31 +104,35 @@ def main():
 
     style = "gentle" if args.gentle else "tight"
     start = later = None
-    log("Measuring levels")
-    levels = units.relative_pair([audio.envelope(audio.load(p, rate), rate) for p in paths])
+    with progress.step(LEVELS):
+        levels = units.relative_pair([audio.envelope(audio.load(p, rate), rate) for p in paths])
     if args.pauses_only:
         speech, decisions = units.split(levels, [[], []], []), []
     else:
-        log("Transcribing (slow the first time, cached afterwards)")
-        words = transcript.transcribe(paths, cache / "words.json")
-        spoken = kana.transcribe(paths, cache / "kana.json")
+        with progress.step(WORDS):
+            words = transcript.transcribe(paths, cache / "words.json")
+        with progress.step(KANA):
+            spoken = kana.transcribe(paths, cache / "kana.json")
         speech = units.split(levels, spoken, words)
         log(f"Asking Claude about {len(speech)} speech units")
         try:
-            first, topic = opening.find(speech, cache / "claude", args.model)
-            decisions = judge.judge(speech, cache / "claude", args.model, style)
+            with progress.step(OPENING):
+                first, topic = opening.find(speech, cache / "claude", args.model)
+            with progress.step(CUTS):
+                decisions = judge.judge(speech, cache / "claude", args.model, style)
             start = first
             later = speech[topic]["start"] if topic > first else None
         except (OSError, RuntimeError) as error:
             log(f"WARNING: {error}\nWARNING: Claude is unavailable, only pauses are shortened and the sound check stays")
             decisions = []
 
-    cuts = plan.plan(speech, decisions, style, start)
-    name = fresh(out, f"{args.episode}-autocut")
-    tracks = list(zip(SPEAKERS, paths))
-    with open(out / f"{name}.fcpxml", "x", encoding="utf-8") as f:
-        f.write(fcpxml.render(name, tracks, samples, cuts))
-    write_csv(out / f"{name}.csv", cuts, later)
+    with progress.step(WRITE):
+        cuts = plan.plan(speech, decisions, style, start)
+        name = fresh(out, f"{args.episode}-autocut")
+        tracks = list(zip(SPEAKERS, paths))
+        with open(out / f"{name}.fcpxml", "x", encoding="utf-8") as f:
+            f.write(fcpxml.render(name, tracks, samples, cuts))
+        write_csv(out / f"{name}.csv", cuts, later)
     print(out / f"{name}.fcpxml")
     if start:
         print(f"The talk starts at {plan.talk_start(cuts):.2f}s; drag the first region's left edge to go back")
@@ -129,9 +140,9 @@ def main():
           f"of {samples / rate:.0f}s")
 
     if args.evaluate:
-        log("Aligning the published episode")
         try:
-            real = truth.recover(source / f"{args.episode}.mp3", paths, cache / "truth.json")
+            with progress.step(COMPARE):
+                real = truth.recover(source / f"{args.episode}.mp3", paths, cache / "truth.json")
         except RuntimeError as error:
             sys.exit(f"The cuts are written, but cannot be evaluated: {error}")
         baseline = plan.plan(units.split(levels, [[], []], []), [], style)

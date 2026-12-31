@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import progress
 from autocut import truth
 
 from . import drift, lips, mouths, voice
@@ -52,6 +53,7 @@ def write(pictures, shown, out, floating=None):
     try:
         for n, key in enumerate(shown):
             encoder.stdin.write(floating.add(raw[key], n / DRAWN) if floating else raw[key])
+            progress.at((n + 1) / DRAWN)
         encoder.stdin.close()
     except BrokenPipeError:
         pass  # its exit code tells
@@ -75,14 +77,18 @@ def make(picture, mp3, track_paths, alignment, end, folder, name):
     key = hashlib.sha256(repr((VERSION, mouths.fingerprint(art), entry, drifts, sources, round(end, 3))).encode()).hexdigest()
     out = Path(folder) / f"{name} {key[:8]}.mp4"
     if out.exists():
+        progress.cached()
         return out, bool(floating)
+    progress.working()  # even if the alignment is cached
     levels = judge(track_paths, truth.recover(mp3, track_paths, alignment))
+    progress.expect(None, "動きの計算")
     frames = int(np.ceil(end * DRAWN))
     said = [lips.shapes(levels[k], levels[1 - k], DRAWN, frames).tolist() for k in (0, 1)]
     pictures = {pair: np.array(Image.fromarray(drawn).resize(SIZE, Image.LANCZOS))
                 for pair, drawn in mouths.drawings(rest, entry).items()}
     with tempfile.TemporaryDirectory(dir=folder, prefix=".talking-") as work:
         made = Path(work) / "film.mp4"
+        progress.expect(frames / DRAWN, "書き出し", progress.CLOCK)
         write(pictures, zip(*said), made, floating)
         made.rename(out)
     return out, bool(floating)
