@@ -154,9 +154,10 @@ def arrange(slots, fixed, items, proposed, body):
         left = iter(files)
         seen = [i or scenes.get(next(left)) for i in order]
         shown = [i for i in seen if i]
-        again = lambda key, price: price * sum(n * (n - 1) / 2 for n in Counter(i[key] for i in shown).values())
+        again = lambda values, price: price * sum(n * (n - 1) / 2 for n in Counter(values).values())
         return (sum(choices[k][f][0] if f else EMPTY for k, f in enumerate(files))
-                + again("place", AGAIN_PLACE) + again("kind", AGAIN_KIND)
+                + again((i["place"] for i in shown), AGAIN_PLACE)
+                + again((i["kind"] for i in shown if i["kind"] != UNKNOWN), AGAIN_KIND)
                 + NEXT_TO * sum(_alike(a, b) for a, b in zip(seen, seen[1:]) if a and b))
 
     def moves(files):

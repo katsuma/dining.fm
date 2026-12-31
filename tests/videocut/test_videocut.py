@@ -725,3 +725,10 @@ def test_a_video_without_stills_for_the_face_check_does_not_stop_the_others(monk
     assert len(problems) == 1 and "2個: broken、full" in problems[0]
     assert checked("broken")[0] == {"broken": ("unknown", [])}
     assert len(asked) == 1 and counted == [False]  # nothing to ask, but the step is over
+
+
+def test_scenes_that_could_not_be_sorted_do_not_count_as_one_kind():
+    items = [scene("a", materials.UNKNOWN), scene("b", materials.UNKNOWN), scene("c", "street"), scene("d", "street")]
+    proposed = {"c": (None, 0, 0, ""), "a": (None, 1, 0, ""), "d": (None, 2, 0, "")}
+    shots = montage.arrange(SLOTS[:3], [], items, proposed, ())
+    assert {s[1]["file"] for s in shots} >= {"a", "b"}  # rather than the street twice
